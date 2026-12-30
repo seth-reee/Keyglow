@@ -27,6 +27,7 @@ pkgs.stdenv.mkDerivation {
 
   meta = with pkgs.lib; {
     description = "Native Qt 6 keyboard configurator for the YUNZII B75 Pro Max";
+    license = licenses.gpl3Only;
     platforms = platforms.linux;
     mainProgram = "keyglow";
   };

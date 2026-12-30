@@ -1,3 +1,11 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// YUNZII B75 Pro Max TFT screen wire protocol implementation.
+// Based on the reverse-engineered protocol specification (PROTOCOL.md, fields.json,
+// command constants, and timing requirements) documented in hamen/yunzii-b75-tui
+// (https://github.com/hamen/yunzii-b75-tui), Copyright (c) 2026 Ivan Morgillo (MIT).
+// See THIRD_PARTY_NOTICES.md for the full upstream license notice.
+
 #pragma once
 
 #include "HidDevice.h"

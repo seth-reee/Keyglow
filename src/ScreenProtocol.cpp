@@ -1,3 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
+//
+// Wire framing, command constants, checksums, and mandatory flash timing pauses are
+// derived from the MIT-licensed protocol specification in hamen/yunzii-b75-tui
+// (https://github.com/hamen/yunzii-b75-tui, Copyright (c) 2026 Ivan Morgillo).
+// See THIRD_PARTY_NOTICES.md for full attribution and license terms.
+
 #include "ScreenProtocol.h"
 
 #include <QColor>

@@ -122,3 +122,13 @@ appimage-run ./Keyglow-*.AppImage # NixOS
 - **Brightness quantization quirk**: The B75 Pro Max firmware applies QMK `scale8(v, 255)` (`(v * 255) >> 8`) when writing brightness via VIA `0x07 0x03 0x01`, so any written brightness `v >= 1` reads back as `v - 1` (max `254` over VIA). Keyglow preserves the raw `0–255` wire values without silently mutating them.
 - **Channel 2 (`id_qmk_rgblight_channel`)**: Responds to read-only VIA queries on hardware, likely corresponding to the keyboard's secondary/accent lighting (`Rgblight` custom keycodes), but is omitted from YUNZII's official VIA JSON menus and therefore not written by Keyglow until its effect table and ranges are documented.
 - **TFT Screen protocol (`0x40`/`0x41`/`0x42`)**: Shares the `0xFF60 / 0x61` interface. Every 64-byte outbound report carries a 16-bit LE additive checksum at bytes `4–5` and receives a 64-byte ACK identical except byte `6` (`0x00 -> 0x55`). Firmware 1.09 displays `00` instead of `12` at midnight/noon in its built-in 12-hour clock rendering (a device firmware quirk present in YUNZII's own web tool as well).
+
+## Acknowledgments
+
+- **[hamen/yunzii-b75-tui](https://github.com/hamen/yunzii-b75-tui)** by Ivan Morgillo (MIT License): Keyglow's TFT screen protocol implementation (`src/ScreenProtocol.h`, `src/ScreenProtocol.cpp`) is based directly on the reverse-engineered B75 Pro Max protocol specification (`PROTOCOL.md`, `fields.json`), command payloads, chunking layout, and flash timing documentation from that project. See [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for the full MIT copyright and permission notice.
+- **[antenore/yunzii-b75-pro-max-clock](https://github.com/antenore/yunzii-b75-pro-max-clock)** by Antenore Gatta: Early Linux `hidraw` reference confirming the B75 Pro Max clock-sync channel.
+- **QMK / VIA** and YUNZII's published `YUNZII_B75_PRO_MAX_VIA_V0102_250829.json` definition for RGB Matrix lighting channels and effect indices.
+
+## License
+
+Keyglow is licensed under the **GNU General Public License v3.0** (`GPL-3.0-only`). See [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) for details.
