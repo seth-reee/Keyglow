@@ -35,11 +35,11 @@ ScreenTab::ScreenTab(QWidget *parent)
 
 void ScreenTab::buildUi() {
     auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 8, 0, 0);
+    root->setContentsMargins(10, 10, 10, 10);
     root->setSpacing(12);
 
     // Quick controls: Clock + Active page
-    m_quickGroup = new QGroupBox(QStringLiteral("Clock & Display Page"), this);
+    m_quickGroup = new QGroupBox(QStringLiteral("Clock && Display Page"), this);
     auto *quickLayout = new QVBoxLayout(m_quickGroup);
     quickLayout->setSpacing(8);
 
@@ -75,7 +75,7 @@ void ScreenTab::buildUi() {
     root->addWidget(m_quickGroup);
 
     // Picture / GIF upload group
-    m_mediaGroup = new QGroupBox(QStringLiteral("Custom Picture & GIF (160×96 TFT · RGB565)"), this);
+    m_mediaGroup = new QGroupBox(QStringLiteral("Custom Picture && GIF (160×96 TFT · RGB565)"), this);
     auto *mediaLayout = new QVBoxLayout(m_mediaGroup);
     mediaLayout->setSpacing(10);
 

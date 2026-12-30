@@ -128,6 +128,12 @@ MainWindow::~MainWindow() {
     }
 }
 
+void MainWindow::selectTab(int index) {
+    if (m_tabs && index >= 0 && index < m_tabs->count()) {
+        m_tabs->setCurrentIndex(index);
+    }
+}
+
 void MainWindow::buildUi() {
     auto *central = new QWidget(this);
     auto *root = new QVBoxLayout(central);
@@ -195,7 +201,7 @@ void MainWindow::buildUi() {
 QWidget *MainWindow::buildLightingTab(QWidget *parent) {
     auto *tab = new QWidget(parent);
     auto *layout = new QVBoxLayout(tab);
-    layout->setContentsMargins(0, 8, 0, 0);
+    layout->setContentsMargins(10, 10, 10, 10);
     layout->setSpacing(12);
 
     // Lighting group

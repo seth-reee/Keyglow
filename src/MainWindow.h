@@ -27,6 +27,8 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
     ~MainWindow() override;
 
+    void selectTab(int index);
+
 private slots:
     void onDeviceDisconnected(const QString &reason, bool permissionIssue, const QString &devicePath);
     void onDeviceReady(const keyglow::HidDeviceInfo &info, quint16 protocolVersion, const keyglow::RgbMatrixState &state);

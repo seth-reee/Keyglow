@@ -7,9 +7,52 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QDateTime>
+#include <QIcon>
+#include <QLinearGradient>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
 #include <QTextStream>
 
 namespace {
+
+QIcon makeKeyglowIcon() {
+    QPixmap pm(128, 128);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+
+    QLinearGradient rgb(10, 10, 118, 118);
+    rgb.setColorAt(0.0, QColor(0xff, 0x5e, 0x62));
+    rgb.setColorAt(0.35, QColor(0xff, 0x99, 0x66));
+    rgb.setColorAt(0.70, QColor(0x38, 0xef, 0x7d));
+    rgb.setColorAt(1.0, QColor(0x4f, 0xac, 0xfe));
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(rgb);
+    p.drawRoundedRect(QRectF(10, 10, 108, 108), 24, 24);
+
+    p.setBrush(QColor(0x14, 0x17, 0x1f));
+    p.drawRoundedRect(QRectF(18, 18, 92, 92), 18, 18);
+
+    QLinearGradient top(0, 24, 0, 96);
+    top.setColorAt(0.0, QColor(0x2c, 0x30, 0x3a));
+    top.setColorAt(1.0, QColor(0x1b, 0x1e, 0x26));
+    p.setBrush(top);
+    p.setPen(QPen(QBrush(rgb), 3.0));
+    p.drawRoundedRect(QRectF(26, 24, 76, 72), 13, 13);
+
+    p.setPen(QPen(QColor(0xf5, 0xf7, 0xfa), 7.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.drawLine(QPointF(48, 42), QPointF(48, 76));
+    p.drawLine(QPointF(48, 60), QPointF(70, 42));
+    p.drawLine(QPointF(56, 54), QPointF(72, 76));
+
+    p.setPen(Qt::NoPen);
+    p.setBrush(rgb);
+    p.drawRoundedRect(QRectF(42, 84, 44, 5), 2.5, 2.5);
+    p.end();
+    return QIcon(pm);
+}
 
 int runSmokeTest() {
     QTextStream out(stdout);
@@ -220,6 +263,7 @@ int main(int argc, char **argv) {
     app.setApplicationName(QStringLiteral("Keyglow"));
     app.setApplicationVersion(QStringLiteral("0.2.0"));
     app.setDesktopFileName(QStringLiteral("keyglow"));
+    app.setWindowIcon(makeKeyglowIcon());
 
     qRegisterMetaType<keyglow::HidDeviceInfo>();
     qRegisterMetaType<keyglow::RgbMatrixState>();
@@ -237,11 +281,13 @@ int main(int argc, char **argv) {
     QCommandLineOption verifySaveOpt(QStringLiteral("verify-save-ack"), QStringLiteral("With --verify-lighting, also verify firmware ACK for VIA custom save after restoring original state."));
     QCommandLineOption verifyScreenProtoOpt(QStringLiteral("verify-screen-protocol"), QStringLiteral("Run offline self-test of TFT screen framing, checksums, and RGB565 encoding."));
     QCommandLineOption syncClockOpt(QStringLiteral("sync-clock"), QStringLiteral("Sync the keyboard TFT clock and date to current local system time."));
+    QCommandLineOption tabOpt(QStringLiteral("tab"), QStringLiteral("Open directly on a specific tab (lighting or screen)."), QStringLiteral("name"));
     parser.addOption(smokeOpt);
     parser.addOption(verifyOpt);
     parser.addOption(verifySaveOpt);
     parser.addOption(verifyScreenProtoOpt);
     parser.addOption(syncClockOpt);
+    parser.addOption(tabOpt);
     parser.process(app);
 
     if (parser.isSet(verifyScreenProtoOpt)) {
@@ -262,6 +308,14 @@ int main(int argc, char **argv) {
     }
 
     keyglow::MainWindow window;
+    if (parser.isSet(tabOpt)) {
+        const QString tab = parser.value(tabOpt).trimmed().toLower();
+        if (tab == QStringLiteral("screen") || tab == QStringLiteral("tft")) {
+            window.selectTab(1);
+        } else {
+            window.selectTab(0);
+        }
+    }
     window.show();
     return app.exec();
 }

@@ -1,6 +1,18 @@
 # Keyglow
 
-Native Qt 6 keyboard configurator for the **YUNZII B75 Pro Max** on KDE Plasma / NixOS.
+Native Qt 6 keyboard configurator for the **YUNZII B75 Pro Max** on Linux (KDE Plasma / NixOS), with no browser or proprietary Windows/macOS driver required.
+
+![Keyglow Lighting tab on KDE Plasma](docs/screenshot-lighting.png)
+
+![Keyglow TFT Screen tab on KDE Plasma](docs/screenshot-screen.png)
+
+## Hardware Status
+
+Tested and working on a physical **YUNZII B75 Pro Max** (USB `28e9:31c8`, firmware `1.09`, VIA protocol v12) in **wired USB mode** on KDE Plasma / NixOS:
+
+- **RGB Matrix Lighting (VIA Channel 3)**: Reading current state, live RAM preview, revert, and **Save to Keyboard** (EEPROM persistence verified across keyboard reboot/power cycle).
+- **TFT Screen (160×96 RGB565)**: Clock & date sync, display page switching, custom still picture upload, and animated GIF upload (GIF transfers take ~1.5–1.8 s per frame plus a 3 s flash pause every 16 frames due to firmware-mandated flash-write delays).
+- **Not yet implemented**: Key remapping and wireless modes (2.4 GHz / Bluetooth).
 
 ## Features (Wired USB Mode)
 
@@ -20,8 +32,6 @@ Uses the same wired `0xFF60 / 0x61` Raw HID interface with strictly whitelisted 
 - **Display Page Switching**: switch between **Home**, **Picture**, and **GIF** pages.
 - **Picture Upload & Clear**: decode PNG/JPEG/BMP/WebP images, fit via **Contain** or **Fill** into 160×96 RGB565 big-endian with an offline pixel-accurate preview, upload with progress + cancel, or clear the stored picture.
 - **GIF Upload & Clear**: decode animated GIFs (mode 1, up to 160 frames, auto-subsampled if longer), preview animation live at configurable `1–60 FPS`, upload with required firmware flash pauses + cancel, or clear the stored GIF.
-
-Key remapping and wireless modes (2.4 GHz / Bluetooth) are intentionally left for later milestones.
 
 ## Hardware Mode & Device Permissions
 
@@ -44,7 +54,9 @@ This repository includes a flake-free NixOS module at [`nix/udev.nix`](nix/udev.
 > **Why `services.udev.packages` instead of `services.udev.extraRules`?**
 > On NixOS, `services.udev.extraRules` renders as `99-local.rules`, which runs *after* systemd's `73-seat-late.rules` processes `TAG+="uaccess"`. Installing `70-keyglow.rules` via `services.udev.packages` ensures it runs after `60-persistent-hidraw.rules` (which populates `ID_USB_*`) and before `73-seat-late.rules` (which applies the session ACL) across any `hidraw*` renumbering on reconnect.
 
-### Temporary Session Rule (for local testing before deploying to NixOS config)
+### Standard Linux / Temporary Session Rule
+
+For non-NixOS distributions (install permanently to `/etc/udev/rules.d/70-keyglow.rules`) or temporary session testing (`/run/udev/rules.d/70-keyglow.rules`):
 
 ```bash
 sudo install -Dm644 udev/70-keyglow.rules /run/udev/rules.d/70-keyglow.rules
@@ -58,9 +70,9 @@ Verify access (no root required):
 getfacl /dev/hidraw* 2>/dev/null | grep -B1 -A4 'user:'
 ```
 
-## Build & Launch (Classic Flake-Free Nix)
+## Build & Launch
 
-### Development shell (CMake + Ninja)
+### Development shell (Classic Flake-Free Nix)
 
 ```bash
 nix-shell --run "cmake -S . -B build -G Ninja && cmake --build build"
@@ -76,28 +88,32 @@ nix-build
 
 ### AppImage (GitHub Actions)
 
-GitHub Actions automatically builds `x86_64` and `aarch64` AppImages (with bundled Qt 6 + Wayland/XCB + image format plugins, `SHA256SUMS`, and `70-keyglow.rules`) on every push to `master` and attaches them to GitHub Releases on `v*` tags:
+GitHub Actions automatically builds `x86_64` and `aarch64` AppImages (with bundled Qt 6, Wayland/XCB, image format plugins, `SHA256SUMS`, and `70-keyglow.rules`) on every push to `master` and attaches them to GitHub Releases on `v*` tags:
 
 ```bash
 chmod +x Keyglow-*.AppImage
-./Keyglow-*.AppImage          # on standard Linux distros
-appimage-run ./Keyglow-*.AppImage  # on NixOS
+./Keyglow-*.AppImage              # standard Linux distros
+appimage-run ./Keyglow-*.AppImage # NixOS
 ```
 
-### CLI Diagnostics
+### CLI Options
 
 ```bash
+# Launch directly on the Lighting or TFT Screen tab
+./build/keyglow --tab lighting
+./build/keyglow --tab screen
+
 # Discover VIA interface, check permissions, and print current VIA version & RGB Matrix state
-nix-shell --run "./build/keyglow --smoke-test"
+./build/keyglow --smoke-test
 
 # Run a reversible RAM-only lighting write, readback, and restore test (does not write EEPROM)
-nix-shell --run "./build/keyglow --verify-lighting"
+./build/keyglow --verify-lighting
 
 # Verify TFT screen framing, checksums, offsets, and RGB565 encoding offline
-nix-shell --run "./build/keyglow --verify-screen-protocol"
+./build/keyglow --verify-screen-protocol
 
 # Sync the keyboard's TFT clock and date to current local system time
-nix-shell --run "./build/keyglow --sync-clock"
+./build/keyglow --sync-clock
 ```
 
 ## Protocol & Firmware Notes
