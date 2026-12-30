@@ -1,9 +1,15 @@
 #include "MainWindow.h"
+#include "AboutDialog.h"
 
+#include <QApplication>
 #include <QColorDialog>
 #include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeySequence>
+#include <QMessageBox>
+#include <QPainter>
+#include <QPixmap>
 #include <QStatusBar>
 #include <QVBoxLayout>
 
@@ -36,12 +42,28 @@ int percentOf255(int v) {
     return static_cast<int>(std::lround(v * 100.0 / 255.0));
 }
 
+QIcon makeHamburgerIcon(const QColor &color) {
+    // Draw a crisp Breeze-style 3-bar hamburger icon directly so it never depends on
+    // external SVG icon plugins (works identically on NixOS, KDE Plasma, and AppImages).
+    QPixmap pm(22, 22);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawRoundedRect(QRectF(3.0, 5.0, 16.0, 2.0), 1.0, 1.0);
+    p.drawRoundedRect(QRectF(3.0, 10.0, 16.0, 2.0), 1.0, 1.0);
+    p.drawRoundedRect(QRectF(3.0, 15.0, 16.0, 2.0), 1.0, 1.0);
+    p.end();
+    return QIcon(pm);
+}
+
 } // namespace
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent) {
     setWindowTitle(QStringLiteral("Keyglow"));
-    setMinimumWidth(620);
+    setMinimumWidth(660);
     buildUi();
 
     m_worker = new KeyboardWorker();
@@ -174,6 +196,81 @@ void MainWindow::buildUi() {
     m_rescanButton->setToolTip(QStringLiteral("Discover the VIA hidraw interface via sysfs"));
     connect(m_rescanButton, &QPushButton::clicked, this, &MainWindow::onRescanClicked);
     headerLayout->addWidget(m_rescanButton);
+
+    // Standard KDE-style hamburger menu button (application-menu icon, InstantPopup)
+    m_menuButton = new QToolButton(central);
+    m_menuButton->setIcon(makeHamburgerIcon(palette().color(QPalette::WindowText)));
+    m_menuButton->setIconSize(QSize(20, 20));
+    m_menuButton->setPopupMode(QToolButton::InstantPopup);
+    m_menuButton->setAutoRaise(true);
+    m_menuButton->setToolTip(QStringLiteral("Open menu"));
+    m_menuButton->setAccessibleName(QStringLiteral("Open menu"));
+    m_menuButton->setStyleSheet(QStringLiteral("QToolButton::menu-indicator { image: none; }"));
+
+    auto *appMenu = new QMenu(m_menuButton);
+
+    m_actionRescan = appMenu->addAction(
+        QIcon::fromTheme(QStringLiteral("view-refresh")),
+        QStringLiteral("Rescan Keyboard"),
+        QKeySequence::Refresh,
+        this,
+        &MainWindow::onRescanClicked);
+    addAction(m_actionRescan);
+
+    m_actionReload = appMenu->addAction(
+        QIcon::fromTheme(QStringLiteral("document-revert")),
+        QStringLiteral("Reload Lighting"),
+        QKeySequence(Qt::CTRL | Qt::Key_R),
+        this,
+        &MainWindow::onReloadClicked);
+    m_actionReload->setEnabled(false);
+    addAction(m_actionReload);
+
+    m_actionSyncClock = appMenu->addAction(
+        QIcon::fromTheme(QStringLiteral("clock")),
+        QStringLiteral("Sync TFT Clock && Date"),
+        this,
+        [this] {
+            if (!m_connected || m_busy) return;
+            m_busy = true;
+            updateControlAvailability();
+            statusBar()->showMessage(QStringLiteral("Syncing clock and date to keyboard TFT…"));
+            QMetaObject::invokeMethod(m_worker, "syncScreenClock", Qt::QueuedConnection);
+        });
+    m_actionSyncClock->setEnabled(false);
+
+    appMenu->addSeparator();
+
+    appMenu->addAction(
+        QApplication::windowIcon(),
+        QStringLiteral("About Keyglow"),
+        this,
+        &MainWindow::onAboutKeyglow);
+
+    QIcon kdeIcon = QIcon::fromTheme(QStringLiteral("kde"));
+    if (kdeIcon.isNull()) {
+        kdeIcon = QIcon::fromTheme(QStringLiteral("help-about"));
+    }
+    appMenu->addAction(kdeIcon, QStringLiteral("About KDE"), this, &MainWindow::onAboutKde);
+
+    appMenu->addAction(
+        QIcon::fromTheme(QStringLiteral("help-about")),
+        QStringLiteral("About Qt"),
+        this,
+        &MainWindow::onAboutQt);
+
+    appMenu->addSeparator();
+
+    auto *quitAction = appMenu->addAction(
+        QIcon::fromTheme(QStringLiteral("application-exit")),
+        QStringLiteral("Quit"),
+        QKeySequence::Quit,
+        this,
+        &QWidget::close);
+    addAction(quitAction);
+
+    m_menuButton->setMenu(appMenu);
+    headerLayout->addWidget(m_menuButton);
 
     root->addLayout(headerLayout);
 
@@ -425,12 +522,11 @@ void MainWindow::onDeviceReady(
 
     const QString iface = info.interfaceNumber.isEmpty() ? QStringLiteral("?") : info.interfaceNumber;
     m_deviceSubtitle->setText(
-        QStringLiteral("USB %1:%2 · %3 (if%4) · VIA v%5 · %6-byte reports")
+        QStringLiteral("USB %1:%2 · %3 (if%4) · VIA v%5")
             .arg(info.vendorId, 4, 16, QLatin1Char('0'))
             .arg(info.productId, 4, 16, QLatin1Char('0'))
             .arg(info.devicePath, iface)
-            .arg(protocolVersion)
-            .arg(info.inputReportBytes > 0 ? info.inputReportBytes : kViaReportSize));
+            .arg(protocolVersion));
     m_connectionBadge->setText(QStringLiteral("Connected"));
 
     clearNotice();
@@ -574,6 +670,9 @@ void MainWindow::updateControlAvailability() {
     m_lightingGroup->setEnabled(active);
     m_reloadButton->setEnabled(active);
     m_rescanButton->setEnabled(!m_busy);
+    if (m_actionRescan) m_actionRescan->setEnabled(!m_busy);
+    if (m_actionReload) m_actionReload->setEnabled(active);
+    if (m_actionSyncClock) m_actionSyncClock->setEnabled(active);
 
     if (m_screenTab) {
         m_screenTab->setDeviceAvailable(m_connected, m_busy);
@@ -712,6 +811,19 @@ void MainWindow::onReloadClicked() {
     updateControlAvailability();
     statusBar()->showMessage(QStringLiteral("Reloading lighting state from keyboard…"));
     QMetaObject::invokeMethod(m_worker, "reloadLighting", Qt::QueuedConnection);
+}
+
+void MainWindow::onAboutKeyglow() {
+    AboutDialog dlg(this);
+    dlg.exec();
+}
+
+void MainWindow::onAboutKde() {
+    AboutDialog::showAboutKde(this);
+}
+
+void MainWindow::onAboutQt() {
+    QMessageBox::aboutQt(this, QStringLiteral("About Qt"));
 }
 
 } // namespace keyglow

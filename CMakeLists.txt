@@ -21,6 +21,8 @@ add_executable(keyglow
     src/KeyboardWorker.cpp
     src/ColorSwatchButton.h
     src/ColorSwatchButton.cpp
+    src/AboutDialog.h
+    src/AboutDialog.cpp
     src/ScreenTab.h
     src/ScreenTab.cpp
     src/MainWindow.h

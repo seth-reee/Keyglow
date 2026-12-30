@@ -6,15 +6,18 @@
 #include "ScreenTab.h"
 #include "ViaProtocol.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGroupBox>
 #include <QLabel>
 #include <QMainWindow>
+#include <QMenu>
 #include <QPushButton>
 #include <QSlider>
 #include <QTabWidget>
 #include <QThread>
+#include <QToolButton>
 
 #include <optional>
 
@@ -47,6 +50,9 @@ private slots:
     void onRevertClicked();
     void onRescanClicked();
     void onReloadClicked();
+    void onAboutKeyglow();
+    void onAboutKde();
+    void onAboutQt();
 
 private:
     void buildUi();
@@ -67,6 +73,10 @@ private:
     QLabel *m_connectionBadge = nullptr;
     QPushButton *m_rescanButton = nullptr;
     QPushButton *m_reloadButton = nullptr;
+    QToolButton *m_menuButton = nullptr;
+    QAction *m_actionRescan = nullptr;
+    QAction *m_actionReload = nullptr;
+    QAction *m_actionSyncClock = nullptr;
     QLabel *m_noticeBanner = nullptr;
 
     QTabWidget *m_tabs = nullptr;
