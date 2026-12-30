@@ -261,7 +261,7 @@ int runSyncClock() {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Keyglow"));
-    app.setApplicationVersion(QStringLiteral("0.2.0"));
+    app.setApplicationVersion(QStringLiteral("0.1.0"));
     app.setDesktopFileName(QStringLiteral("keyglow"));
     app.setWindowIcon(makeKeyglowIcon());
 
