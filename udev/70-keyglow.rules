@@ -1,0 +1,12 @@
+# Grant the active desktop session access to the YUNZII B75 Pro Max VIA Raw HID interface only.
+#
+# Verified hardware details (wired USB mode):
+#   USB VID:PID       = 28e9:31c8
+#   Interface 00      = Standard boot keyboard (kept root-only)
+#   Interface 01      = VIA Raw HID (usage page 0xFF60, usage 0x61, 64-byte reports)
+#   Interface 02      = Mouse / Consumer Control / NKRO keyboard (kept root-only)
+#   Interface 03      = Vendor interface (usage page 0xFF31, kept root-only)
+#
+# Must be installed with a priority between 61 and 72 (after 60-persistent-hidraw.rules,
+# which populates ID_USB_* via usb_id, and before 73-seat-late.rules, which applies uaccess).
+ACTION!="remove", SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{ID_BUS}=="usb", ENV{ID_VENDOR_ID}=="28e9", ENV{ID_MODEL_ID}=="31c8", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"

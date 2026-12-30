@@ -1,0 +1,98 @@
+# Keyglow
+
+Native Qt 6 keyboard configurator for the **YUNZII B75 Pro Max** on KDE Plasma / NixOS.
+
+## Features (Wired USB Mode)
+
+Keyglow dynamically discovers the keyboard's VIA Raw HID interface over sysfs (USB `28e9:31c8`, usage page `0xFF60`, usage `0x61`, 64-byte input/output reports) and runs all HID I/O off the UI thread.
+
+### Lighting Tab (RGB Matrix · VIA Channel 3)
+Matches YUNZII's official VIA definition (`YUNZII_B75_PRO_MAX_VIA_V0102_250829.json`):
+- **Effect** (`0–19`, All Off through Solid Splash)
+- **Brightness** (`0–255`)
+- **Effect Speed** (`0–255`, disabled when Effect is `All Off`)
+- **Color** (QMK Hue `0–255` and Saturation `0–255`, with native color picker and quick presets; disabled when Effect is `All Off`)
+- **Live preview vs. explicit save**: adjustments send VIA `id_custom_set_value` (`0x07`, channel `3`) for immediate RAM preview, **Revert** restores the last loaded/saved state, and **Save to Keyboard** sends VIA `id_custom_save` (`0x09`, channel `3`) to persist to EEPROM.
+
+### TFT Screen Tab (160×96 Color Display · RGB565)
+Uses the same wired `0xFF60 / 0x61` Raw HID interface with strictly whitelisted screen opcodes (`0x40`, `0x41`, `0x42`; bootloader/DFU opcodes `0xB0–0xB7` are never emitted):
+- **Sync Clock & Date**: pushes current local time and date to the keyboard's RTC.
+- **Display Page Switching**: switch between **Home**, **Picture**, and **GIF** pages.
+- **Picture Upload & Clear**: decode PNG/JPEG/BMP/WebP images, fit via **Contain** or **Fill** into 160×96 RGB565 big-endian with an offline pixel-accurate preview, upload with progress + cancel, or clear the stored picture.
+- **GIF Upload & Clear**: decode animated GIFs (mode 1, up to 160 frames, auto-subsampled if longer), preview animation live at configurable `1–60 FPS`, upload with required firmware flash pauses + cancel, or clear the stored GIF.
+
+Key remapping and wireless modes (2.4 GHz / Bluetooth) are intentionally left for later milestones.
+
+## Hardware Mode & Device Permissions
+
+Connect the keyboard in **wired USB mode**. Keep the GUI unprivileged—do not run Keyglow as root.
+
+Only USB interface `01` (the VIA Raw HID interface, usage page `0xFF60`, usage `0x61`) should be granted desktop-session access. Interfaces `00` (boot keyboard), `02` (mouse/consumer/NKRO), and `03` (vendor `0xFF31`) remain root-only.
+
+### Reusable NixOS Module (Recommended)
+
+This repository includes a flake-free NixOS module at [`nix/udev.nix`](nix/udev.nix) that installs [`udev/70-keyglow.rules`](udev/70-keyglow.rules) via `services.udev.packages`:
+
+```nix
+{
+  imports = [
+    /path/to/Keyglow/nix/udev.nix
+  ];
+}
+```
+
+> **Why `services.udev.packages` instead of `services.udev.extraRules`?**
+> On NixOS, `services.udev.extraRules` renders as `99-local.rules`, which runs *after* systemd's `73-seat-late.rules` processes `TAG+="uaccess"`. Installing `70-keyglow.rules` via `services.udev.packages` ensures it runs after `60-persistent-hidraw.rules` (which populates `ID_USB_*`) and before `73-seat-late.rules` (which applies the session ACL) across any `hidraw*` renumbering on reconnect.
+
+### Temporary Session Rule (for local testing before deploying to NixOS config)
+
+```bash
+sudo install -Dm644 udev/70-keyglow.rules /run/udev/rules.d/70-keyglow.rules
+sudo udevadm control --reload-rules
+sudo udevadm trigger --subsystem-match=hidraw
+```
+
+Verify access (no root required):
+
+```bash
+getfacl /dev/hidraw* 2>/dev/null | grep -B1 -A4 'user:'
+```
+
+## Build & Launch (Classic Flake-Free Nix)
+
+### Development shell (CMake + Ninja)
+
+```bash
+nix-shell --run "cmake -S . -B build -G Ninja && cmake --build build"
+nix-shell --run "./build/keyglow"
+```
+
+### Nix package build (`nix-build`)
+
+```bash
+nix-build
+./result/bin/keyglow
+```
+
+### CLI Diagnostics
+
+```bash
+# Discover VIA interface, check permissions, and print current VIA version & RGB Matrix state
+nix-shell --run "./build/keyglow --smoke-test"
+
+# Run a reversible RAM-only lighting write, readback, and restore test (does not write EEPROM)
+nix-shell --run "./build/keyglow --verify-lighting"
+
+# Verify TFT screen framing, checksums, offsets, and RGB565 encoding offline
+nix-shell --run "./build/keyglow --verify-screen-protocol"
+
+# Sync the keyboard's TFT clock and date to current local system time
+nix-shell --run "./build/keyglow --sync-clock"
+```
+
+## Protocol & Firmware Notes
+
+- **VIA channel 3 (`id_qmk_rgb_matrix_channel`)**: Brightness (`3, 1`), Effect (`3, 2`), Effect Speed (`3, 3`), Color (`3, 4` as `[hue, saturation]`).
+- **Brightness quantization quirk**: The B75 Pro Max firmware applies QMK `scale8(v, 255)` (`(v * 255) >> 8`) when writing brightness via VIA `0x07 0x03 0x01`, so any written brightness `v >= 1` reads back as `v - 1` (max `254` over VIA). Keyglow preserves the raw `0–255` wire values without silently mutating them.
+- **Channel 2 (`id_qmk_rgblight_channel`)**: Responds to read-only VIA queries on hardware, likely corresponding to the keyboard's secondary/accent lighting (`Rgblight` custom keycodes), but is omitted from YUNZII's official VIA JSON menus and therefore not written by Keyglow until its effect table and ranges are documented.
+- **TFT Screen protocol (`0x40`/`0x41`/`0x42`)**: Shares the `0xFF60 / 0x61` interface. Every 64-byte outbound report carries a 16-bit LE additive checksum at bytes `4–5` and receives a 64-byte ACK identical except byte `6` (`0x00 -> 0x55`). Firmware 1.09 displays `00` instead of `12` at midnight/noon in its built-in 12-hour clock rendering (a device firmware quirk present in YUNZII's own web tool as well).
