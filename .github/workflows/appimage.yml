@@ -183,12 +183,14 @@ jobs:
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" dist/Keyglow-*.AppImage dist/SHA256SUMS dist/70-keyglow.rules --clobber
+          if gh release view "$tag" --repo "$GH_REPO" >/dev/null 2>&1; then
+            gh release upload "$tag" --repo "$GH_REPO" dist/Keyglow-*.AppImage dist/SHA256SUMS dist/70-keyglow.rules --clobber
           else
             gh release create "$tag" \
+              --repo "$GH_REPO" \
               dist/Keyglow-*.AppImage \
               dist/SHA256SUMS \
               dist/70-keyglow.rules \
