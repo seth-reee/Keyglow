@@ -1,0 +1,197 @@
+name: Build AppImage
+
+on:
+  push:
+    branches: [master]
+    tags: ['v*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: appimage-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: AppImage (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install Qt 6 and build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            file \
+            qt6-base-dev \
+            qt6-base-dev-tools \
+            qt6-wayland \
+            qt6-image-formats-plugins \
+            libqt6svg6 \
+            libgl-dev \
+            libxkbcommon-dev
+
+      - name: Determine version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(sed -n 's/^project(Keyglow VERSION \([^ ]*\).*/\1/p' CMakeLists.txt)-${GITHUB_SHA::7}"
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Configure, build, and install into AppDir
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr
+          cmake --build build
+          DESTDIR="$PWD/AppDir" cmake --install build
+
+      - name: Run offline unit and protocol checks
+        env:
+          QT_QPA_PLATFORM: "offscreen"
+        run: |
+          ./build/keyglow --version
+          ./build/keyglow --verify-screen-protocol
+
+      - name: Download pinned linuxdeploy tools
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p tools
+          curl -fsSL --retry 3 \
+            "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-${ARCH}.AppImage" \
+            -o "tools/linuxdeploy-${ARCH}.AppImage"
+          curl -fsSL --retry 3 \
+            "https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-${ARCH}.AppImage" \
+            -o "tools/linuxdeploy-plugin-qt-${ARCH}.AppImage"
+          chmod +x tools/*.AppImage
+          ln -sf "linuxdeploy-plugin-qt-${ARCH}.AppImage" tools/linuxdeploy-plugin-qt
+
+      - name: Package AppImage
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          mkdir -p dist
+          export PATH="$PWD/tools:$PATH"
+          export QMAKE="$(command -v qmake6 || echo /usr/lib/qt6/bin/qmake)"
+          QT_PLUGINS_DIR="$("$QMAKE" -query QT_INSTALL_PLUGINS)"
+
+          platform_plugins=()
+          for p in libqxcb.so libqoffscreen.so; do
+            [[ -f "$QT_PLUGINS_DIR/platforms/$p" ]] && platform_plugins+=("$p")
+          done
+          while IFS= read -r wp; do
+            [[ -n "$wp" ]] && platform_plugins+=("$wp")
+          done < <(find "$QT_PLUGINS_DIR/platforms" -maxdepth 1 -name 'libqwayland*.so' -printf '%f\n' 2>/dev/null | sort -u)
+          export EXTRA_PLATFORM_PLUGINS="$(IFS=';'; echo "${platform_plugins[*]}")"
+
+          qt_plugins=()
+          for dir in imageformats iconengines wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration; do
+            [[ -d "$QT_PLUGINS_DIR/$dir" ]] && qt_plugins+=("$dir")
+          done
+          export EXTRA_QT_PLUGINS="$(IFS=';'; echo "${qt_plugins[*]}")"
+
+          echo "QMAKE=$QMAKE"
+          echo "EXTRA_PLATFORM_PLUGINS=$EXTRA_PLATFORM_PLUGINS"
+          echo "EXTRA_QT_PLUGINS=$EXTRA_QT_PLUGINS"
+
+          export OUTPUT="dist/Keyglow-${VERSION}-${ARCH}.AppImage"
+
+          "./tools/linuxdeploy-${ARCH}.AppImage" \
+            --appdir AppDir \
+            --desktop-file AppDir/usr/share/applications/keyglow.desktop \
+            --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/keyglow.svg \
+            --plugin qt \
+            --output appimage
+
+          cp udev/70-keyglow.rules dist/70-keyglow.rules
+          (cd dist && sha256sum "Keyglow-${VERSION}-${ARCH}.AppImage" > "SHA256SUMS-${ARCH}")
+
+      - name: Smoke-test packaged AppImage
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          QT_QPA_PLATFORM: "offscreen"
+        run: |
+          appimage="dist/Keyglow-${VERSION}-${ARCH}.AppImage"
+          chmod +x "$appimage"
+          "$appimage" --version
+          "$appimage" --verify-screen-protocol
+          (cd dist && sha256sum -c "SHA256SUMS-${ARCH}")
+
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Keyglow-AppImage-${{ matrix.arch }}
+          path: |
+            dist/Keyglow-*.AppImage
+            dist/SHA256SUMS-${{ matrix.arch }}
+            dist/70-keyglow.rules
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download AppImage artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Keyglow-AppImage-*
+          path: dist
+          merge-multiple: true
+
+      - name: Combine checksums
+        working-directory: dist
+        run: |
+          cat SHA256SUMS-* > SHA256SUMS
+          rm -f SHA256SUMS-*
+          sha256sum -c SHA256SUMS
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" dist/Keyglow-*.AppImage dist/SHA256SUMS dist/70-keyglow.rules --clobber
+          else
+            gh release create "$tag" \
+              dist/Keyglow-*.AppImage \
+              dist/SHA256SUMS \
+              dist/70-keyglow.rules \
+              --title "Keyglow ${tag}" \
+              --generate-notes
+          fi

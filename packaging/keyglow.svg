@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="rgbGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff5e62"/>
+      <stop offset="35%" stop-color="#ff9966"/>
+      <stop offset="70%" stop-color="#38ef7d"/>
+      <stop offset="100%" stop-color="#4facfe"/>
+    </linearGradient>
+    <linearGradient id="keyTop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#2c303a"/>
+      <stop offset="100%" stop-color="#1b1e26"/>
+    </linearGradient>
+  </defs>
+  <!-- Outer RGB halo -->
+  <rect x="10" y="10" width="108" height="108" rx="24" fill="url(#rgbGlow)"/>
+  <!-- Keycap base -->
+  <rect x="18" y="18" width="92" height="92" rx="18" fill="#14171f"/>
+  <!-- Keycap top dish -->
+  <rect x="26" y="24" width="76" height="72" rx="13" fill="url(#keyTop)" stroke="url(#rgbGlow)" stroke-width="3"/>
+  <!-- Stylized K + glow bar -->
+  <path d="M48 42 v34 M48 60 l22 -18 M56 54 l16 22" fill="none" stroke="#f5f7fa" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="42" y="84" width="44" height="5" rx="2.5" fill="url(#rgbGlow)"/>
+</svg>

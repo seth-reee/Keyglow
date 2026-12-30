@@ -74,6 +74,16 @@ nix-build
 ./result/bin/keyglow
 ```
 
+### AppImage (GitHub Actions)
+
+GitHub Actions automatically builds `x86_64` and `aarch64` AppImages (with bundled Qt 6 + Wayland/XCB + image format plugins, `SHA256SUMS`, and `70-keyglow.rules`) on every push to `master` and attaches them to GitHub Releases on `v*` tags:
+
+```bash
+chmod +x Keyglow-*.AppImage
+./Keyglow-*.AppImage          # on standard Linux distros
+appimage-run ./Keyglow-*.AppImage  # on NixOS
+```
+
 ### CLI Diagnostics
 
 ```bash

@@ -36,4 +36,6 @@ target_link_libraries(keyglow PRIVATE
 target_compile_options(keyglow PRIVATE -Wall -Wextra)
 
 install(TARGETS keyglow RUNTIME DESTINATION bin)
+install(FILES packaging/keyglow.desktop DESTINATION share/applications)
+install(FILES packaging/keyglow.svg DESTINATION share/icons/hicolor/scalable/apps)
 install(FILES udev/70-keyglow.rules DESTINATION lib/udev/rules.d)
