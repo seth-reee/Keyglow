@@ -111,23 +111,40 @@ jobs:
           done < <(find "$QT_PLUGINS_DIR/platforms" -maxdepth 1 -name 'libqwayland*.so' -printf '%f\n' 2>/dev/null | sort -u)
           export EXTRA_PLATFORM_PLUGINS="$(IFS=';'; echo "${platform_plugins[*]}")"
 
-          qt_plugins=()
-          for dir in imageformats iconengines wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration; do
-            [[ -d "$QT_PLUGINS_DIR/$dir" ]] && qt_plugins+=("$dir")
-          done
-          export EXTRA_QT_PLUGINS="$(IFS=';'; echo "${qt_plugins[*]}")"
+          qt_modules=(svg)
+          export EXTRA_QT_MODULES="$(IFS=';'; echo "${qt_modules[*]}")"
 
           echo "QMAKE=$QMAKE"
           echo "EXTRA_PLATFORM_PLUGINS=$EXTRA_PLATFORM_PLUGINS"
-          echo "EXTRA_QT_PLUGINS=$EXTRA_QT_PLUGINS"
+          echo "EXTRA_QT_MODULES=$EXTRA_QT_MODULES"
 
           export OUTPUT="dist/Keyglow-${VERSION}-${ARCH}.AppImage"
 
+          # Stage 1: Deploy binary, Qt 6 core/widgets, platforms, and imageformats
           "./tools/linuxdeploy-${ARCH}.AppImage" \
             --appdir AppDir \
             --desktop-file AppDir/usr/share/applications/keyglow.desktop \
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/keyglow.svg \
-            --plugin qt \
+            --plugin qt
+
+          # Stage 2: Copy Qt Wayland client sub-plugins (shell/graphics/decoration) and SVG icon engine
+          deploy_dirs=()
+          for dir in wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client iconengines; do
+            if [[ -d "$QT_PLUGINS_DIR/$dir" ]] && compgen -G "$QT_PLUGINS_DIR/$dir/*.so" >/dev/null; then
+              mkdir -p "AppDir/usr/plugins/$dir"
+              cp -a "$QT_PLUGINS_DIR/$dir/"*.so "AppDir/usr/plugins/$dir/"
+              deploy_dirs+=(--deploy-deps-only "AppDir/usr/plugins/$dir")
+            fi
+          done
+
+          # Fail CI if essential Wayland plugins are missing
+          test -f AppDir/usr/plugins/wayland-shell-integration/libxdg-shell.so
+          test -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so
+
+          # Stage 3: Deploy dependencies + patch RPATHs for the added plugins and emit the AppImage
+          "./tools/linuxdeploy-${ARCH}.AppImage" \
+            --appdir AppDir \
+            "${deploy_dirs[@]}" \
             --output appimage
 
           cp udev/70-keyglow.rules dist/70-keyglow.rules
