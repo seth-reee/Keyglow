@@ -91,7 +91,7 @@ nix-build
 
 ### AppImage (GitHub Releases & Actions)
 
-GitHub Actions automatically builds `x86_64` and `aarch64` AppImages (with bundled Qt 6, native Wayland + XCB plugins, image format plugins, `SHA256SUMS`, and `70-keyglow.rules`) on every push to `master` and publishes them to GitHub Releases on `v*` tags:
+GitHub Actions automatically builds `x86_64` and `aarch64` AppImages (with bundled Qt 6, native Wayland + XCB plugins, KDE Plasma color-scheme support, XDG Desktop Portal dialogs, image format plugins, `SHA256SUMS`, and `70-keyglow.rules`) on every push to `master` and publishes them to GitHub Releases on `v*` tags:
 
 ```bash
 chmod +x Keyglow-*.AppImage

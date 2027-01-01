@@ -294,7 +294,7 @@ int runSyncClock(const QString &preferredDevice) {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Keyglow"));
-    app.setApplicationVersion(QStringLiteral("0.2.0"));
+    app.setApplicationVersion(QStringLiteral("0.2.1"));
     app.setDesktopFileName(QStringLiteral("keyglow"));
     app.setWindowIcon(makeKeyglowIcon());
     keyglow::applyKdePaletteFallbackIfNeeded(app);
