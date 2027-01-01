@@ -47,6 +47,7 @@ jobs:
             qt6-base-dev \
             qt6-base-dev-tools \
             qt6-wayland \
+            qt6-xdgdesktopportal-platformtheme \
             qt6-image-formats-plugins \
             libqt6svg6 \
             libgl-dev \
