@@ -11,6 +11,8 @@ find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 
 add_executable(keyglow
     src/main.cpp
+    src/KdeTheme.h
+    src/KdeTheme.cpp
     src/KeyboardProfile.h
     src/KeyboardProfile.cpp
     src/HidDevice.h

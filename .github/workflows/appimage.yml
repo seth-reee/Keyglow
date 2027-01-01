@@ -127,7 +127,8 @@ jobs:
             --icon-file AppDir/usr/share/icons/hicolor/scalable/apps/keyglow.svg \
             --plugin qt
 
-          # Stage 2: Copy Qt Wayland client sub-plugins (shell/graphics/decoration) and SVG icon engine
+          # Stage 2: Copy Qt Wayland client sub-plugins (shell/graphics/decoration), SVG icon engine,
+          # and XDG Desktop Portal platform theme (for native KDE Plasma file/color dialogs).
           deploy_dirs=()
           for dir in wayland-shell-integration wayland-graphics-integration-client wayland-decoration-client iconengines; do
             if [[ -d "$QT_PLUGINS_DIR/$dir" ]] && compgen -G "$QT_PLUGINS_DIR/$dir/*.so" >/dev/null; then
@@ -137,9 +138,26 @@ jobs:
             fi
           done
 
-          # Fail CI if essential Wayland plugins are missing
+          if [[ -f "$QT_PLUGINS_DIR/platformthemes/libqxdgdesktopportal.so" ]]; then
+            mkdir -p AppDir/usr/plugins/platformthemes
+            cp -a "$QT_PLUGINS_DIR/platformthemes/libqxdgdesktopportal.so" AppDir/usr/plugins/platformthemes/
+            deploy_dirs+=(--deploy-deps-only AppDir/usr/plugins/platformthemes)
+          fi
+
+          # Prefer the bundled XDG Desktop Portal platform theme inside the AppImage so KDE
+          # sessions get native Dolphin file/color dialogs instead of falling back when the
+          # host KDE Qt plugin is ABI-incompatible with the AppImage's Qt version.
+          mkdir -p AppDir/apprun-hooks
+          cat <<'EOF' > AppDir/apprun-hooks/keyglow-portal.sh
+          if [ -z "${QT_QPA_PLATFORMTHEME:-}" ] || [ "${QT_QPA_PLATFORMTHEME}" = "kde" ] || [ "${QT_QPA_PLATFORMTHEME}" = "KDE" ]; then
+            export QT_QPA_PLATFORMTHEME=xdgdesktopportal
+          fi
+          EOF
+
+          # Fail CI if essential Wayland or portal plugins are missing
           test -f AppDir/usr/plugins/wayland-shell-integration/libxdg-shell.so
           test -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so
+          test -f AppDir/usr/plugins/platformthemes/libqxdgdesktopportal.so
 
           # Stage 3: Deploy dependencies + patch RPATHs for the added plugins and emit the AppImage
           "./tools/linuxdeploy-${ARCH}.AppImage" \

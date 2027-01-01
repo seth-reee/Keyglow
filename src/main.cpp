@@ -1,4 +1,5 @@
 #include "HidDevice.h"
+#include "KdeTheme.h"
 #include "KeyboardProfile.h"
 #include "MainWindow.h"
 #include "ScreenProtocol.h"
@@ -296,6 +297,7 @@ int main(int argc, char **argv) {
     app.setApplicationVersion(QStringLiteral("0.2.0"));
     app.setDesktopFileName(QStringLiteral("keyglow"));
     app.setWindowIcon(makeKeyglowIcon());
+    keyglow::applyKdePaletteFallbackIfNeeded(app);
 
     qRegisterMetaType<keyglow::HidDeviceInfo>();
     qRegisterMetaType<QVector<keyglow::HidDeviceInfo>>();
