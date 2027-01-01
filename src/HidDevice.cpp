@@ -1,4 +1,5 @@
 #include "HidDevice.h"
+#include "KeyboardProfile.h"
 
 #include <QDir>
 #include <QFile>
@@ -152,11 +153,8 @@ DescriptorInfo HidDevice::parseReportDescriptor(const QByteArray &descriptor) {
     return info;
 }
 
-std::optional<HidDeviceInfo> HidDevice::discoverViaInterface(
-    uint16_t vendorId,
-    uint16_t productId,
-    uint16_t usagePage,
-    uint16_t usage) {
+QVector<HidDeviceInfo> HidDevice::discoverAllSupported(uint16_t usagePage, uint16_t usage) {
+    QVector<HidDeviceInfo> found;
     QDir hidrawDir(QStringLiteral("/sys/class/hidraw"));
     const QStringList nodes = hidrawDir.entryList({QStringLiteral("hidraw*")}, QDir::Dirs, QDir::Name);
 
@@ -172,7 +170,12 @@ std::optional<HidDeviceInfo> HidDevice::discoverViaInterface(
             continue;
         }
         // 0x0003 = BUS_USB
-        if (busType != 0x0003 || vid != vendorId || pid != productId) {
+        if (busType != 0x0003) {
+            continue;
+        }
+
+        const KeyboardProfile *profile = KeyboardProfiles::findByVidPid(vid, pid);
+        if (!profile) {
             continue;
         }
 
@@ -184,6 +187,8 @@ std::optional<HidDeviceInfo> HidDevice::discoverViaInterface(
 
         HidDeviceInfo result;
         result.devicePath = QStringLiteral("/dev/") + node;
+        result.profileId = profile->id;
+        result.displayName = profile->displayName;
         result.hidName = ueventValue(uevent, "HID_NAME");
         result.hidPhys = ueventValue(uevent, "HID_PHYS");
         result.interfaceNumber = QString::fromUtf8(
@@ -198,10 +203,32 @@ std::optional<HidDeviceInfo> HidDevice::discoverViaInterface(
 
         const QByteArray devPathUtf8 = result.devicePath.toUtf8();
         result.accessible = (::access(devPathUtf8.constData(), R_OK | W_OK) == 0);
-        return result;
+        found.append(result);
     }
 
-    return std::nullopt;
+    return found;
+}
+
+std::optional<HidDeviceInfo> HidDevice::discoverViaInterface(const QString &preferredDevicePath) {
+    const QVector<HidDeviceInfo> all = discoverAllSupported();
+    if (all.isEmpty()) {
+        return std::nullopt;
+    }
+
+    if (!preferredDevicePath.isEmpty()) {
+        for (const auto &dev : all) {
+            if (dev.devicePath == preferredDevicePath) {
+                return dev;
+            }
+        }
+    }
+
+    for (const auto &dev : all) {
+        if (dev.accessible) {
+            return dev;
+        }
+    }
+    return all.first();
 }
 
 bool HidDevice::open(const HidDeviceInfo &info, QString *errorMessage, HidError *errorOut) {
@@ -326,7 +353,9 @@ HidTransferResult HidDevice::exchange(const QByteArray &request, int timeoutMs) 
     const int inputSize = (m_info.inputReportBytes > 0) ? m_info.inputReportBytes : kViaReportSize;
     if (request.isEmpty() || request.size() > reportSize) {
         result.error = HidError::InvalidResponse;
-        result.errorMessage = QStringLiteral("Invalid VIA request size (%1 bytes).").arg(request.size());
+        result.errorMessage = QStringLiteral("Invalid VIA request size (%1 bytes for %2-byte report).")
+                                  .arg(request.size())
+                                  .arg(reportSize);
         return result;
     }
 

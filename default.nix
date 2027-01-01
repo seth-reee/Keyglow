@@ -2,7 +2,7 @@
 
 pkgs.stdenv.mkDerivation {
   pname = "keyglow";
-  version = "0.1.0";
+  version = "0.2.0";
 
   src = pkgs.lib.cleanSourceWith {
     src = ./.;
@@ -26,7 +26,7 @@ pkgs.stdenv.mkDerivation {
   ];
 
   meta = with pkgs.lib; {
-    description = "Native Qt 6 keyboard configurator for the YUNZII B75 Pro Max";
+    description = "Native Qt 6 configurator for QMK/VIA keyboards (YUNZII B75 Pro Max, Keychron R3)";
     license = licenses.gpl3Only;
     platforms = platforms.linux;
     mainProgram = "keyglow";

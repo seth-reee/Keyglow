@@ -33,3 +33,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Keychron/qmk_firmware (Keychron R3)
+
+Keyglow's Keychron R3 profile (`src/KeyboardProfile.cpp`: USB Product IDs `0x1430`/`0x1432`/`0x1433`,
+RGB Matrix effect table `0–24`, per-effect Speed/Color `showIf` rules, and the per-field EEPROM save
+workaround in `src/ViaProtocol.cpp`) references Keychron's official QMK firmware repository
+[Keychron/qmk_firmware](https://github.com/Keychron/qmk_firmware/tree/2025q3/keyboards/keychron/r3)
+(`branch: 2025q3`, Copyright 2025–2026 Keychron, licensed under GNU GPL v2.0 or later, compatible with GPL-3.0).
+
+## YUNZII B75 Pro Max VIA Definition
+
+Keyglow's YUNZII B75 Pro Max RGB Matrix effect table (`0–19`) and VIA Channel 3 value IDs reference
+YUNZII's published VIA definition (`YUNZII_B75_PRO_MAX_VIA_V0102_250829.json`, from
+`https://www.yunzii.com/pages/software`).

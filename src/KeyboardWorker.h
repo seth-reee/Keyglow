@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HidDevice.h"
+#include "KeyboardProfile.h"
 #include "ScreenProtocol.h"
 #include "ViaProtocol.h"
 
@@ -30,12 +31,13 @@ public slots:
     void start();
     void stop();
     void rescanAndLoad();
+    void selectDevice(const QString &devicePath);
     void reloadLighting();
     void previewState(const keyglow::RgbMatrixState &state);
     void saveState(const keyglow::RgbMatrixState &state);
     void revertState(const keyglow::RgbMatrixState &savedState);
 
-    // TFT screen operations (over the same 0xFF60 / 0x61 Raw HID interface)
+    // TFT screen operations (only supported on profiles where hasTftScreen == true)
     void syncScreenClock();
     void switchScreenPage(keyglow::ScreenPage page);
     void clearScreenPicture();
@@ -44,6 +46,7 @@ public slots:
     void uploadScreenGif(const QVector<QByteArray> &rgb565Frames, quint8 fps);
 
 signals:
+    void devicesUpdated(const QVector<keyglow::HidDeviceInfo> &devices, const QString &activeDevicePath);
     void deviceDisconnected(const QString &reason, bool permissionIssue, const QString &devicePath);
     void deviceReady(const keyglow::HidDeviceInfo &info, quint16 protocolVersion, const keyglow::RgbMatrixState &state);
     void lightingLoaded(const keyglow::RgbMatrixState &state);
@@ -61,11 +64,14 @@ private slots:
 
 private:
     bool ensureConnected(bool forceReopen = false);
+    bool ensureTftSupported(QString *errorOut = nullptr) const;
     void handleFailure(const ViaResult &res);
     void handleScreenResult(const ScreenResult &res, const QString &successMessage);
     void dropConnection(const QString &reason, bool permissionIssue = false, const QString &devicePath = {});
 
     HidDevice m_device;
+    QVector<HidDeviceInfo> m_lastDiscovered;
+    QString m_preferredDevicePath;
     std::optional<RgbMatrixState> m_lastApplied;
     std::optional<RgbMatrixState> m_pendingPreview;
     std::atomic<bool> m_cancelScreen{false};

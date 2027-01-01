@@ -1,5 +1,6 @@
 #include "ViaProtocol.h"
 
+#include <QThread>
 #include <QtGlobal>
 #include <cmath>
 
@@ -39,48 +40,6 @@ ViaResult checkReply(const HidTransferResult &xfer, uint8_t expectedCmd, int min
 }
 
 } // namespace
-
-const QVector<RgbEffectOption> &ViaProtocol::b75ProMaxEffects() {
-    // Exact effect indices (0..19) from YUNZII_B75_PRO_MAX_VIA_V0102_250829.json.
-    // ("Spash" in the vendor JSON is normalized to "Splash" for display.)
-    static const QVector<RgbEffectOption> kEffects = {
-        {0,  "All Off"},
-        {1,  "Solid Color"},
-        {2,  "Breathing"},
-        {3,  "Band Val."},
-        {4,  "Cycle All"},
-        {5,  "Cycle Left/Right"},
-        {6,  "Cycle Up/Down"},
-        {7,  "Rainbow Moving Chevron"},
-        {8,  "Cycle Out/In"},
-        {9,  "Cycle Out/In Dual"},
-        {10, "Cycle Pinwheel"},
-        {11, "Cycle Spiral"},
-        {12, "Dual Beacon"},
-        {13, "Rainbow Beacon"},
-        {14, "Typing Heatmap"},
-        {15, "Digital Rain"},
-        {16, "Solid Reactive Simple"},
-        {17, "Solid Reactive Nexus"},
-        {18, "Splash"},
-        {19, "Solid Splash"},
-    };
-    return kEffects;
-}
-
-QString ViaProtocol::effectName(uint8_t effectId) {
-    const auto &effects = b75ProMaxEffects();
-    for (const auto &opt : effects) {
-        if (opt.id == effectId) {
-            return QString::fromUtf8(opt.name);
-        }
-    }
-    return QStringLiteral("Effect %1").arg(effectId);
-}
-
-int ViaProtocol::maxEffectId() {
-    return b75ProMaxEffects().last().id;
-}
 
 QColor ViaProtocol::qmkHsToQColor(uint8_t hue, uint8_t saturation) {
     const int qtHue = static_cast<int>(std::lround(static_cast<double>(hue) * 360.0 / 256.0)) % 360;
@@ -261,24 +220,37 @@ ViaResult ViaProtocol::setRgbMatrixColor(HidDevice &device, uint8_t hue, uint8_t
 ViaResult ViaProtocol::setRgbMatrixState(
     HidDevice &device,
     const RgbMatrixState &desired,
-    const RgbMatrixState *previous) {
-    // Apply effect first so turning lighting on from All Off takes effect before brightness/color.
+    const RgbMatrixState *previous,
+    int interWriteDelayMs) {
+    bool wroteAny = false;
+    auto pace = [&]() {
+        if (wroteAny && interWriteDelayMs > 0) {
+            QThread::msleep(static_cast<unsigned long>(interWriteDelayMs));
+        }
+        wroteAny = true;
+    };
+
+    // Apply effect first so turning lighting on from Off/None takes effect before brightness/color.
     if (!previous || desired.effect != previous->effect) {
+        pace();
         if (auto res = setRgbMatrixEffect(device, desired.effect); !res.ok()) {
             return res;
         }
     }
     if (!previous || desired.brightness != previous->brightness) {
+        pace();
         if (auto res = setRgbMatrixBrightness(device, desired.brightness); !res.ok()) {
             return res;
         }
     }
     if (!previous || desired.speed != previous->speed) {
+        pace();
         if (auto res = setRgbMatrixSpeed(device, desired.speed); !res.ok()) {
             return res;
         }
     }
     if (!previous || desired.hue != previous->hue || desired.saturation != previous->saturation) {
+        pace();
         if (auto res = setRgbMatrixColor(device, desired.hue, desired.saturation); !res.ok()) {
             return res;
         }
@@ -303,6 +275,42 @@ ViaResult ViaProtocol::saveRgbMatrix(HidDevice &device) {
         return res;
     }
     return res;
+}
+
+ViaResult ViaProtocol::saveRgbMatrixStatePerField(
+    HidDevice &device,
+    const RgbMatrixState &desired,
+    int interWriteDelayMs) {
+    auto pause = [&]() {
+        if (interWriteDelayMs > 0) {
+            QThread::msleep(static_cast<unsigned long>(interWriteDelayMs));
+        }
+    };
+
+    // First flush/clear any multi-bit rgb_matrix_value_id_mask accumulated during live previews.
+    if (auto res = saveRgbMatrix(device); !res.ok()) {
+        return res;
+    }
+    pause();
+
+    if (auto res = setRgbMatrixEffect(device, desired.effect); !res.ok()) return res;
+    pause();
+    if (auto res = saveRgbMatrix(device); !res.ok()) return res;
+    pause();
+
+    if (auto res = setRgbMatrixBrightness(device, desired.brightness); !res.ok()) return res;
+    pause();
+    if (auto res = saveRgbMatrix(device); !res.ok()) return res;
+    pause();
+
+    if (auto res = setRgbMatrixSpeed(device, desired.speed); !res.ok()) return res;
+    pause();
+    if (auto res = saveRgbMatrix(device); !res.ok()) return res;
+    pause();
+
+    if (auto res = setRgbMatrixColor(device, desired.hue, desired.saturation); !res.ok()) return res;
+    pause();
+    return saveRgbMatrix(device);
 }
 
 } // namespace keyglow

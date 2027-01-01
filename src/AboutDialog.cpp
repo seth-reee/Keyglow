@@ -60,10 +60,9 @@ AboutDialog::AboutDialog(QWidget *parent)
 
     auto *descLabel = new QLabel(
         QStringLiteral(
-            "<p>Native Qt 6 keyboard configurator for the <b>YUNZII B75 Pro Max</b> on Linux / KDE Plasma.</p>"
-            "<p>Supports wired USB VIA RGB Matrix lighting (live preview, revert, and EEPROM save) "
-            "and 160×96 TFT screen customization (clock sync, display pages, still pictures, and animated GIFs) "
-            "directly over unprivileged <code>hidraw</code> access.</p>"
+            "<p>Native Qt 6 keyboard configurator for QMK/VIA keyboards on Linux / KDE Plasma.</p>"
+            "<p>Supports <b>YUNZII B75 Pro Max</b> (RGB Matrix lighting + 160×96 TFT screen) "
+            "and <b>Keychron R3</b> (RGB Matrix lighting) directly over unprivileged <code>hidraw</code> access.</p>"
             "<p><b>Project Home:</b> <a href=\"https://github.com/seth-reee/Keyglow\">https://github.com/seth-reee/Keyglow</a></p>"
             "<p><b>License:</b> GNU General Public License v3.0 (GPL-3.0-only)</p>"),
         aboutTab);
@@ -87,8 +86,10 @@ AboutDialog::AboutDialog(QWidget *parent)
             "Reverse-engineered B75 Pro Max screen protocol specification, packet framing, checksums, and flash timing documentation.</p>"
             "<p><b>Linux Clock Sync Reference</b><br>"
             "<a href=\"https://github.com/antenore/yunzii-b75-pro-max-clock\">antenore/yunzii-b75-pro-max-clock</a> — Antenore Gatta</p>"
-            "<p><b>RGB Lighting Protocol</b><br>"
-            "QMK / VIA v3 protocol and YUNZII's published <code>YUNZII_B75_PRO_MAX_VIA_V0102_250829.json</code> definition.</p>"),
+            "<p><b>RGB Lighting Definitions</b><br>"
+            "QMK / VIA v3 protocol, YUNZII's <code>YUNZII_B75_PRO_MAX_VIA_V0102_250829.json</code>, and "
+            "<a href=\"https://github.com/Keychron/qmk_firmware/tree/2025q3/keyboards/keychron/r3\">Keychron/qmk_firmware</a> "
+            "(Keychron R3 VIA JSON &amp; QMK firmware reference, GPL-2.0-or-later).</p>"),
         creditsTab);
     creditsLabel->setWordWrap(true);
     creditsLabel->setOpenExternalLinks(true);

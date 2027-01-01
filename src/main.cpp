@@ -1,4 +1,5 @@
 #include "HidDevice.h"
+#include "KeyboardProfile.h"
 #include "MainWindow.h"
 #include "ScreenProtocol.h"
 #include "ViaProtocol.h"
@@ -54,56 +55,82 @@ QIcon makeKeyglowIcon() {
     return QIcon(pm);
 }
 
-int runSmokeTest() {
+int runSmokeTest(const QString &preferredDevice) {
     QTextStream out(stdout);
-    const auto info = keyglow::HidDevice::discoverViaInterface();
-    if (!info.has_value()) {
-        out << "No YUNZII B75 Pro Max VIA interface found (connect in wired USB mode).\n";
+    const QVector<keyglow::HidDeviceInfo> all = keyglow::HidDevice::discoverAllSupported();
+    if (all.isEmpty()) {
+        out << "No supported VIA keyboard found (connect YUNZII B75 Pro Max or Keychron R3 in wired USB mode).\n";
         return 1;
     }
 
-    out << info->devicePath
-        << " (if" << (info->interfaceNumber.isEmpty() ? QStringLiteral("?") : info->interfaceNumber) << ")"
-        << " · " << (info->accessible ? "Accessible" : "Device access unavailable")
-        << " · reports " << info->inputReportBytes << "/" << info->outputReportBytes << "B\n";
+    int tested = 0;
+    int exitCode = 0;
+    for (const auto &info : all) {
+        if (!preferredDevice.isEmpty() && info.devicePath != preferredDevice) {
+            continue;
+        }
+        ++tested;
+        const auto *profile = keyglow::KeyboardProfiles::findById(info.profileId);
+        out << info.displayName
+            << " [" << QStringLiteral("%1:%2").arg(info.vendorId, 4, 16, QLatin1Char('0')).arg(info.productId, 4, 16, QLatin1Char('0')) << "]"
+            << " @ " << info.devicePath
+            << " (if" << (info.interfaceNumber.isEmpty() ? QStringLiteral("?") : info.interfaceNumber) << ")"
+            << " · " << (info.accessible ? "Accessible" : "Device access unavailable")
+            << " · reports " << info.inputReportBytes << "/" << info.outputReportBytes << "B\n";
 
-    if (!info->accessible) {
-        return 2;
+        if (!info.accessible) {
+            exitCode = 2;
+            continue;
+        }
+
+        keyglow::HidDevice dev;
+        QString err;
+        if (!dev.open(info, &err)) {
+            out << "  Open failed: " << err << "\n";
+            exitCode = 2;
+            continue;
+        }
+
+        uint16_t version = 0;
+        if (const auto res = keyglow::ViaProtocol::getProtocolVersion(dev, version); !res.ok()) {
+            out << "  VIA protocol query failed: " << res.errorMessage << "\n";
+            exitCode = 3;
+            continue;
+        }
+        out << "  VIA protocol version: " << version << "\n";
+
+        keyglow::RgbMatrixState state;
+        if (const auto res = keyglow::ViaProtocol::getRgbMatrixState(dev, state); !res.ok()) {
+            out << "  RGB Matrix query failed: " << res.errorMessage << "\n";
+            exitCode = 4;
+            continue;
+        }
+        const QString effName = profile ? profile->effectName(state.effect) : QString::number(state.effect);
+        out << "  RGB Matrix: effect=" << state.effect << " (" << effName << ")"
+            << " brightness=" << state.brightness
+            << " speed=" << state.speed
+            << " color=(H:" << state.hue << ", S:" << state.saturation << ")\n";
     }
 
-    keyglow::HidDevice dev;
-    QString err;
-    if (!dev.open(*info, &err)) {
-        out << "Open failed: " << err << "\n";
-        return 2;
+    if (tested == 0) {
+        out << "Requested device " << preferredDevice << " was not found among supported VIA keyboards.\n";
+        return 1;
     }
-
-    uint16_t version = 0;
-    if (const auto res = keyglow::ViaProtocol::getProtocolVersion(dev, version); !res.ok()) {
-        out << "VIA protocol query failed: " << res.errorMessage << "\n";
-        return 3;
-    }
-    out << "VIA protocol version: " << version << "\n";
-
-    keyglow::RgbMatrixState state;
-    if (const auto res = keyglow::ViaProtocol::getRgbMatrixState(dev, state); !res.ok()) {
-        out << "RGB Matrix query failed: " << res.errorMessage << "\n";
-        return 4;
-    }
-    out << "RGB Matrix: effect=" << state.effect << " (" << keyglow::ViaProtocol::effectName(state.effect) << ")"
-        << " brightness=" << state.brightness
-        << " speed=" << state.speed
-        << " color=(H:" << state.hue << ", S:" << state.saturation << ")\n";
-    return 0;
+    return exitCode;
 }
 
-int runReversibleLightingTest(bool testSaveAck) {
+int runReversibleLightingTest(const QString &preferredDevice, bool testSaveAck) {
     QTextStream out(stdout);
-    const auto info = keyglow::HidDevice::discoverViaInterface();
+    const auto info = keyglow::HidDevice::discoverViaInterface(preferredDevice);
     if (!info.has_value() || !info->accessible) {
-        out << "Keyboard VIA interface is not available/accessible.\n";
+        out << "No accessible supported VIA keyboard found.\n";
         return 1;
     }
+
+    const auto *profile = keyglow::KeyboardProfiles::findById(info->profileId);
+    auto effName = [&](uint8_t id) {
+        return profile ? profile->effectName(id) : QString::number(id);
+    };
 
     keyglow::HidDevice dev;
     QString err;
@@ -117,14 +144,14 @@ int runReversibleLightingTest(bool testSaveAck) {
         out << "VIA protocol query failed: " << res.errorMessage << "\n";
         return 2;
     }
-    out << "Connected to " << info->devicePath << " (VIA v" << version << ")\n";
+    out << "Connected to " << info->displayName << " on " << info->devicePath << " (VIA v" << version << ")\n";
 
     keyglow::RgbMatrixState original;
     if (const auto res = keyglow::ViaProtocol::getRgbMatrixState(dev, original); !res.ok()) {
         out << "Failed to read original lighting state: " << res.errorMessage << "\n";
         return 3;
     }
-    out << "Original: effect=" << original.effect << " (" << keyglow::ViaProtocol::effectName(original.effect) << ")"
+    out << "Original: effect=" << original.effect << " (" << effName(original.effect) << ")"
         << " brightness=" << original.brightness
         << " speed=" << original.speed
         << " color=(H:" << original.hue << ", S:" << original.saturation << ")\n";
@@ -142,12 +169,14 @@ int runReversibleLightingTest(bool testSaveAck) {
     testState.effect = (original.effect == 1) ? 2 : 1; // Solid Color or Breathing
 
     out << "Writing reversible RAM preview: effect=" << testState.effect
-        << " (" << keyglow::ViaProtocol::effectName(testState.effect) << ")"
+        << " (" << effName(testState.effect) << ")"
         << " brightness=" << testState.brightness
         << " speed=" << testState.speed
         << " color=(H:" << testState.hue << ", S:" << testState.saturation << ")\n";
 
-    if (const auto res = keyglow::ViaProtocol::setRgbMatrixState(dev, testState, &original); !res.ok()) {
+    const int writeDelayMs = profile ? profile->writeDelayMs : 0;
+
+    if (const auto res = keyglow::ViaProtocol::setRgbMatrixState(dev, testState, &original, writeDelayMs); !res.ok()) {
         out << "Write failed: " << res.errorMessage << "\n";
         return 4;
     }
@@ -155,19 +184,20 @@ int runReversibleLightingTest(bool testSaveAck) {
     keyglow::RgbMatrixState readback;
     if (const auto res = keyglow::ViaProtocol::getRgbMatrixState(dev, readback); !res.ok()) {
         out << "Readback failed: " << res.errorMessage << "\n";
-        keyglow::ViaProtocol::setRgbMatrixState(dev, original, nullptr);
+        keyglow::ViaProtocol::setRgbMatrixState(dev, original, nullptr, writeDelayMs);
         return 5;
     }
 
     out << "Readback: effect=" << readback.effect
-        << " (" << keyglow::ViaProtocol::effectName(readback.effect) << ")"
+        << " (" << effName(readback.effect) << ")"
         << " brightness=" << readback.brightness
         << " speed=" << readback.speed
         << " color=(H:" << readback.hue << ", S:" << readback.saturation << ")\n";
 
-    const auto stateMatchesAfterWrite = [](const keyglow::RgbMatrixState &written, const keyglow::RgbMatrixState &actual) {
+    const bool allowScale8 = !profile || profile->brightnessScale8Quirk;
+    const auto stateMatchesAfterWrite = [&](const keyglow::RgbMatrixState &written, const keyglow::RgbMatrixState &actual) {
         const bool brightnessOk = (actual.brightness == written.brightness)
-                                  || (actual.brightness == keyglow::ViaProtocol::expectedBrightnessReadback(written.brightness));
+                                  || (allowScale8 && actual.brightness == keyglow::ViaProtocol::expectedBrightnessReadback(written.brightness));
         return brightnessOk
                && actual.effect == written.effect
                && actual.speed == written.speed
@@ -184,7 +214,7 @@ int runReversibleLightingTest(bool testSaveAck) {
     }
 
     // Always restore original settings.
-    if (const auto res = keyglow::ViaProtocol::setRgbMatrixState(dev, original, nullptr); !res.ok()) {
+    if (const auto res = keyglow::ViaProtocol::setRgbMatrixState(dev, original, nullptr, writeDelayMs); !res.ok()) {
         out << "Restore failed: " << res.errorMessage << "\n";
         return 6;
     }
@@ -196,7 +226,7 @@ int runReversibleLightingTest(bool testSaveAck) {
     }
 
     out << "Restored: effect=" << restored.effect
-        << " (" << keyglow::ViaProtocol::effectName(restored.effect) << ")"
+        << " (" << effName(restored.effect) << ")"
         << " brightness=" << restored.brightness
         << " speed=" << restored.speed
         << " color=(H:" << restored.hue << ", S:" << restored.saturation << ")\n";
@@ -204,10 +234,6 @@ int runReversibleLightingTest(bool testSaveAck) {
     if (!stateMatchesAfterWrite(original, restored)) {
         out << "ERROR: Restored state does not match original state!\n";
         return 8;
-    }
-    if (restored.brightness != original.brightness) {
-        out << "Note: Firmware quantized restored brightness " << original.brightness
-            << " -> " << restored.brightness << " via scale8(v, 255) (EEPROM untouched).\n";
     }
 
     if (testSaveAck) {
@@ -227,11 +253,17 @@ int runReversibleLightingTest(bool testSaveAck) {
     return 0;
 }
 
-int runSyncClock() {
+int runSyncClock(const QString &preferredDevice) {
     QTextStream out(stdout);
-    const auto info = keyglow::HidDevice::discoverViaInterface();
+    const auto info = keyglow::HidDevice::discoverViaInterface(preferredDevice);
     if (!info.has_value() || !info->accessible) {
-        out << "Keyboard VIA interface is not available/accessible.\n";
+        out << "No accessible supported VIA keyboard found.\n";
+        return 1;
+    }
+
+    const auto *profile = keyglow::KeyboardProfiles::findById(info->profileId);
+    if (!profile || !profile->hasTftScreen) {
+        out << info->displayName << " (" << info->devicePath << ") does not have a supported TFT screen.\n";
         return 1;
     }
 
@@ -261,34 +293,39 @@ int runSyncClock() {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("Keyglow"));
-    app.setApplicationVersion(QStringLiteral("0.1.0"));
+    app.setApplicationVersion(QStringLiteral("0.2.0"));
     app.setDesktopFileName(QStringLiteral("keyglow"));
     app.setWindowIcon(makeKeyglowIcon());
 
     qRegisterMetaType<keyglow::HidDeviceInfo>();
+    qRegisterMetaType<QVector<keyglow::HidDeviceInfo>>();
     qRegisterMetaType<keyglow::RgbMatrixState>();
     qRegisterMetaType<keyglow::ScreenPage>();
     qRegisterMetaType<keyglow::ScreenPlacement>();
     qRegisterMetaType<keyglow::ScreenClockFields>();
 
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("Native Qt 6 configurator for the YUNZII B75 Pro Max."));
+    parser.setApplicationDescription(QStringLiteral("Native Qt 6 configurator for QMK/VIA keyboards (YUNZII B75 Pro Max, Keychron R3)."));
     parser.addHelpOption();
     parser.addVersionOption();
 
-    QCommandLineOption smokeOpt(QStringLiteral("smoke-test"), QStringLiteral("Discover keyboard, read lighting state, and exit."));
+    QCommandLineOption smokeOpt(QStringLiteral("smoke-test"), QStringLiteral("Discover supported keyboards, read lighting state, and exit."));
     QCommandLineOption verifyOpt(QStringLiteral("verify-lighting"), QStringLiteral("Run a reversible RAM-only lighting write/readback/restore test."));
     QCommandLineOption verifySaveOpt(QStringLiteral("verify-save-ack"), QStringLiteral("With --verify-lighting, also verify firmware ACK for VIA custom save after restoring original state."));
     QCommandLineOption verifyScreenProtoOpt(QStringLiteral("verify-screen-protocol"), QStringLiteral("Run offline self-test of TFT screen framing, checksums, and RGB565 encoding."));
     QCommandLineOption syncClockOpt(QStringLiteral("sync-clock"), QStringLiteral("Sync the keyboard TFT clock and date to current local system time."));
+    QCommandLineOption deviceOpt(QStringLiteral("device"), QStringLiteral("Target a specific hidraw device path (e.g. /dev/hidraw2)."), QStringLiteral("path"));
     QCommandLineOption tabOpt(QStringLiteral("tab"), QStringLiteral("Open directly on a specific tab (lighting or screen)."), QStringLiteral("name"));
     parser.addOption(smokeOpt);
     parser.addOption(verifyOpt);
     parser.addOption(verifySaveOpt);
     parser.addOption(verifyScreenProtoOpt);
     parser.addOption(syncClockOpt);
+    parser.addOption(deviceOpt);
     parser.addOption(tabOpt);
     parser.process(app);
+
+    const QString preferredDevice = parser.value(deviceOpt);
 
     if (parser.isSet(verifyScreenProtoOpt)) {
         QTextStream out(stdout);
@@ -298,13 +335,13 @@ int main(int argc, char **argv) {
         return ok ? 0 : 1;
     }
     if (parser.isSet(smokeOpt)) {
-        return runSmokeTest();
+        return runSmokeTest(preferredDevice);
     }
     if (parser.isSet(verifyOpt)) {
-        return runReversibleLightingTest(parser.isSet(verifySaveOpt));
+        return runReversibleLightingTest(preferredDevice, parser.isSet(verifySaveOpt));
     }
     if (parser.isSet(syncClockOpt)) {
-        return runSyncClock();
+        return runSyncClock(preferredDevice);
     }
 
     keyglow::MainWindow window;

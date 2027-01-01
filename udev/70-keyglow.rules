@@ -1,12 +1,13 @@
-# Grant the active desktop session access to the YUNZII B75 Pro Max VIA Raw HID interface only.
-#
-# Verified hardware details (wired USB mode):
-#   USB VID:PID       = 28e9:31c8
-#   Interface 00      = Standard boot keyboard (kept root-only)
-#   Interface 01      = VIA Raw HID (usage page 0xFF60, usage 0x61, 64-byte reports)
-#   Interface 02      = Mouse / Consumer Control / NKRO keyboard (kept root-only)
-#   Interface 03      = Vendor interface (usage page 0xFF31, kept root-only)
+# Grant the active desktop session access to supported keyboards' VIA Raw HID interface only.
 #
 # Must be installed with a priority between 61 and 72 (after 60-persistent-hidraw.rules,
 # which populates ID_USB_* via usb_id, and before 73-seat-late.rules, which applies uaccess).
+
+# YUNZII B75 Pro Max (wired USB 28e9:31c8)
+#   Interface 00 = boot keyboard (root-only), 01 = VIA Raw HID (0xFF60:0x61),
+#   02 = mouse/consumer/NKRO (root-only), 03 = vendor 0xFF31 (root-only)
 ACTION!="remove", SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{ID_BUS}=="usb", ENV{ID_VENDOR_ID}=="28e9", ENV{ID_MODEL_ID}=="31c8", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"
+
+# Keychron R3 Retro (wired USB 3434:1430 ANSI / 1431 ISO / 1432 JIS / 1433 TH)
+#   Standard QMK VIA Raw HID interface (0xFF60:0x61) on interface 01; boot keyboard remains root-only.
+ACTION!="remove", SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ENV{ID_BUS}=="usb", ENV{ID_VENDOR_ID}=="3434", ENV{ID_MODEL_ID}=="1430|1431|1432|1433", ENV{ID_USB_INTERFACE_NUM}=="01", TAG+="uaccess"

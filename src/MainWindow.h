@@ -2,6 +2,7 @@
 
 #include "ColorSwatchButton.h"
 #include "HidDevice.h"
+#include "KeyboardProfile.h"
 #include "KeyboardWorker.h"
 #include "ScreenTab.h"
 #include "ViaProtocol.h"
@@ -33,6 +34,7 @@ public:
     void selectTab(int index);
 
 private slots:
+    void onDevicesUpdated(const QVector<keyglow::HidDeviceInfo> &devices, const QString &activeDevicePath);
     void onDeviceDisconnected(const QString &reason, bool permissionIssue, const QString &devicePath);
     void onDeviceReady(const keyglow::HidDeviceInfo &info, quint16 protocolVersion, const keyglow::RgbMatrixState &state);
     void onLightingLoaded(const keyglow::RgbMatrixState &state);
@@ -43,6 +45,7 @@ private slots:
     void onScreenProgress(int done, int total, const QString &stage);
     void onScreenOperationFinished(bool ok, bool cancelled, const QString &message);
 
+    void onDeviceSelectorChanged(int index);
     void onControlEdited();
     void onColorPickerRequested();
     void onPreviewClicked();
@@ -57,6 +60,8 @@ private slots:
 private:
     void buildUi();
     QWidget *buildLightingTab(QWidget *parent);
+    void applyProfile(const KeyboardProfile *profile);
+    void populateEffects(const KeyboardProfile &profile);
     void applyStateToControls(const RgbMatrixState &state);
     RgbMatrixState readStateFromControls() const;
     void updateControlAvailability();
@@ -69,6 +74,8 @@ private:
     KeyboardWorker *m_worker = nullptr;
 
     // Connection header
+    QLabel *m_titleLabel = nullptr;
+    QComboBox *m_deviceCombo = nullptr;
     QLabel *m_deviceSubtitle = nullptr;
     QLabel *m_connectionBadge = nullptr;
     QPushButton *m_rescanButton = nullptr;
@@ -106,9 +113,11 @@ private:
     QPushButton *m_revertButton = nullptr;
     QPushButton *m_saveButton = nullptr;
 
+    const KeyboardProfile *m_activeProfile = nullptr;
     bool m_connected = false;
     bool m_busy = false;
     bool m_updatingUi = false;
+    bool m_updatingDeviceCombo = false;
     bool m_previewOutOfSync = false;
 
     std::optional<RgbMatrixState> m_savedState;

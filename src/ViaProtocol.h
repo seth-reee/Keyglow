@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HidDevice.h"
+#include "KeyboardProfile.h"
 
 #include <QColor>
 #include <QMetaType>
@@ -11,7 +12,7 @@
 
 namespace keyglow {
 
-// VIA v3 protocol command IDs (confirmed protocol version 12 on YUNZII B75 Pro Max)
+// VIA v3 protocol command IDs
 enum class ViaCommand : uint8_t {
     GetProtocolVersion = 0x01,
     GetKeyboardValue = 0x02,
@@ -21,19 +22,14 @@ enum class ViaCommand : uint8_t {
     Unhandled = 0xFF,
 };
 
-// VIA v3 QMK RGB Matrix channel and value IDs from YUNZII_B75_PRO_MAX_VIA_V0102_250829.json
+// VIA v3 QMK RGB Matrix channel and value IDs
 constexpr uint8_t kRgbMatrixChannel = 0x03;
 
 enum class RgbMatrixValueId : uint8_t {
     Brightness = 0x01,   // [0..255]
-    Effect = 0x02,       // [0..19]
+    Effect = 0x02,       // profile-defined effect index
     EffectSpeed = 0x03,  // [0..255]
     Color = 0x04,        // [hue 0..255, saturation 0..255]
-};
-
-struct RgbEffectOption {
-    uint8_t id;
-    const char *name;
 };
 
 struct RgbMatrixState {
@@ -57,13 +53,9 @@ struct ViaResult {
 
 class ViaProtocol {
 public:
-    static const QVector<RgbEffectOption> &b75ProMaxEffects();
-    static QString effectName(uint8_t effectId);
-    static int maxEffectId();
-
     static QColor qmkHsToQColor(uint8_t hue, uint8_t saturation);
     static void qColorToQmkHs(const QColor &color, uint8_t &hue, uint8_t &saturation);
-    // B75 Pro Max firmware applies QMK scale8(v, 255) = (v * 255) >> 8 on brightness writes.
+    // Some QMK builds (such as YUNZII B75 Pro Max) apply scale8(v, 255) = (v * 255) >> 8 on brightness writes.
     static uint8_t expectedBrightnessReadback(uint8_t written);
 
     static ViaResult getProtocolVersion(HidDevice &device, uint16_t &versionOut);
@@ -83,10 +75,16 @@ public:
     static ViaResult setRgbMatrixState(
         HidDevice &device,
         const RgbMatrixState &desired,
-        const RgbMatrixState *previous = nullptr);
+        const RgbMatrixState *previous = nullptr,
+        int interWriteDelayMs = 0);
 
     // Explicit persistence (EEPROM save for channel 3)
     static ViaResult saveRgbMatrix(HidDevice &device);
+    // Workaround for Keychron QMK via_qmk_rgb_matrix_save() `==` mask bug: clears mask, then saves each field individually.
+    static ViaResult saveRgbMatrixStatePerField(
+        HidDevice &device,
+        const RgbMatrixState &desired,
+        int interWriteDelayMs = 10);
 
 private:
     static ViaResult customGet(HidDevice &device, uint8_t channel, uint8_t valueId, QByteArray &payloadOut);

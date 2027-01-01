@@ -62,31 +62,76 @@ bool KeyboardWorker::ensureConnected(bool forceReopen) {
 
     m_device.close();
 
-    const auto discovered = HidDevice::discoverViaInterface();
-    if (!discovered.has_value()) {
-        dropConnection(QStringLiteral("Connect the YUNZII B75 Pro Max in wired USB mode and rescan."));
+    const QVector<HidDeviceInfo> all = HidDevice::discoverAllSupported();
+    m_lastDiscovered = all;
+
+    if (all.isEmpty()) {
+        emit devicesUpdated(all, {});
+        dropConnection(QStringLiteral("Connect a supported keyboard (YUNZII B75 Pro Max or Keychron R3) in wired USB mode and rescan."));
         return false;
     }
 
-    if (!discovered->accessible) {
+    const HidDeviceInfo *chosen = nullptr;
+    if (!m_preferredDevicePath.isEmpty()) {
+        for (const auto &dev : all) {
+            if (dev.devicePath == m_preferredDevicePath) {
+                chosen = &dev;
+                break;
+            }
+        }
+    }
+    if (!chosen) {
+        for (const auto &dev : all) {
+            if (dev.accessible) {
+                chosen = &dev;
+                break;
+            }
+        }
+    }
+    if (!chosen) {
+        chosen = &all.first();
+    }
+
+    m_preferredDevicePath = chosen->devicePath;
+    emit devicesUpdated(all, chosen->devicePath);
+
+    if (!chosen->accessible) {
         dropConnection(
-            QStringLiteral("Found %1, but the current user lacks read/write permission. "
+            QStringLiteral("Found %1 (%2 · USB %3:%4 if%5), but the current user lacks read/write permission. "
                            "Install the Keyglow udev rule (70-keyglow.rules) and reconnect.")
-                .arg(discovered->devicePath),
+                .arg(chosen->displayName, chosen->devicePath)
+                .arg(chosen->vendorId, 4, 16, QLatin1Char('0'))
+                .arg(chosen->productId, 4, 16, QLatin1Char('0'))
+                .arg(chosen->interfaceNumber.isEmpty() ? QStringLiteral("?") : chosen->interfaceNumber),
             true,
-            discovered->devicePath);
+            chosen->devicePath);
         return false;
     }
 
     QString openErr;
     HidError errCode = HidError::None;
-    if (!m_device.open(*discovered, &openErr, &errCode)) {
-        dropConnection(openErr, errCode == HidError::PermissionDenied, discovered->devicePath);
+    if (!m_device.open(*chosen, &openErr, &errCode)) {
+        dropConnection(openErr, errCode == HidError::PermissionDenied, chosen->devicePath);
         return false;
     }
 
     m_hadDevice = true;
-    m_lastKnownPath = discovered->devicePath;
+    m_lastKnownPath = chosen->devicePath;
+    return true;
+}
+
+bool KeyboardWorker::ensureTftSupported(QString *errorOut) const {
+    if (!m_device.isOpen()) {
+        if (errorOut) *errorOut = QStringLiteral("Keyboard not connected.");
+        return false;
+    }
+    const KeyboardProfile *profile = KeyboardProfiles::findById(m_device.info().profileId);
+    if (!profile || !profile->hasTftScreen) {
+        if (errorOut) {
+            *errorOut = QStringLiteral("TFT screen control is not supported on %1.").arg(m_device.info().displayName);
+        }
+        return false;
+    }
     return true;
 }
 
@@ -113,6 +158,14 @@ void KeyboardWorker::handleScreenResult(const ScreenResult &res, const QString &
     }
     emit screenOperationFinished(false, false, res.errorMessage);
     emit operationError(res.errorMessage, disconnected);
+}
+
+void KeyboardWorker::selectDevice(const QString &devicePath) {
+    if (devicePath.isEmpty()) {
+        return;
+    }
+    m_preferredDevicePath = devicePath;
+    rescanAndLoad();
 }
 
 void KeyboardWorker::rescanAndLoad() {
@@ -180,8 +233,11 @@ void KeyboardWorker::flushPendingPreview() {
         return;
     }
 
+    const KeyboardProfile *profile = KeyboardProfiles::findById(m_device.info().profileId);
+    const int delayMs = profile ? profile->writeDelayMs : 0;
+
     const RgbMatrixState *prev = m_lastApplied.has_value() ? &(*m_lastApplied) : nullptr;
-    if (const ViaResult res = ViaProtocol::setRgbMatrixState(m_device, target, prev); !res.ok()) {
+    if (const ViaResult res = ViaProtocol::setRgbMatrixState(m_device, target, prev, delayMs); !res.ok()) {
         handleFailure(res);
         return;
     }
@@ -200,8 +256,21 @@ void KeyboardWorker::saveState(const RgbMatrixState &state) {
         return;
     }
 
+    const KeyboardProfile *profile = KeyboardProfiles::findById(m_device.info().profileId);
+    const int delayMs = profile ? profile->writeDelayMs : 0;
+
+    if (profile && profile->savePerFieldQuirk) {
+        if (const ViaResult saveRes = ViaProtocol::saveRgbMatrixStatePerField(m_device, state, delayMs); !saveRes.ok()) {
+            handleFailure(saveRes);
+            return;
+        }
+        m_lastApplied = state;
+        emit stateSaved(state);
+        return;
+    }
+
     const RgbMatrixState *prev = m_lastApplied.has_value() ? &(*m_lastApplied) : nullptr;
-    if (const ViaResult setRes = ViaProtocol::setRgbMatrixState(m_device, state, prev); !setRes.ok()) {
+    if (const ViaResult setRes = ViaProtocol::setRgbMatrixState(m_device, state, prev, delayMs); !setRes.ok()) {
         handleFailure(setRes);
         return;
     }
@@ -225,8 +294,11 @@ void KeyboardWorker::revertState(const RgbMatrixState &savedState) {
         return;
     }
 
+    const KeyboardProfile *profile = KeyboardProfiles::findById(m_device.info().profileId);
+    const int delayMs = profile ? profile->writeDelayMs : 0;
+
     const RgbMatrixState *prev = m_lastApplied.has_value() ? &(*m_lastApplied) : nullptr;
-    if (const ViaResult setRes = ViaProtocol::setRgbMatrixState(m_device, savedState, prev); !setRes.ok()) {
+    if (const ViaResult setRes = ViaProtocol::setRgbMatrixState(m_device, savedState, prev, delayMs); !setRes.ok()) {
         handleFailure(setRes);
         return;
     }
@@ -240,8 +312,9 @@ void KeyboardWorker::syncScreenClock() {
     if (m_previewTimer) {
         m_previewTimer->stop();
     }
-    if (!ensureConnected(false)) {
-        emit screenOperationFinished(false, false, QStringLiteral("Keyboard not connected."));
+    QString err;
+    if (!ensureConnected(false) || !ensureTftSupported(&err)) {
+        emit screenOperationFinished(false, false, err.isEmpty() ? QStringLiteral("Keyboard not connected.") : err);
         return;
     }
 
@@ -258,8 +331,9 @@ void KeyboardWorker::switchScreenPage(ScreenPage page) {
     if (m_previewTimer) {
         m_previewTimer->stop();
     }
-    if (!ensureConnected(false)) {
-        emit screenOperationFinished(false, false, QStringLiteral("Keyboard not connected."));
+    QString err;
+    if (!ensureConnected(false) || !ensureTftSupported(&err)) {
+        emit screenOperationFinished(false, false, err.isEmpty() ? QStringLiteral("Keyboard not connected.") : err);
         return;
     }
 
@@ -279,8 +353,9 @@ void KeyboardWorker::clearScreenPicture() {
     if (m_previewTimer) {
         m_previewTimer->stop();
     }
-    if (!ensureConnected(false)) {
-        emit screenOperationFinished(false, false, QStringLiteral("Keyboard not connected."));
+    QString err;
+    if (!ensureConnected(false) || !ensureTftSupported(&err)) {
+        emit screenOperationFinished(false, false, err.isEmpty() ? QStringLiteral("Keyboard not connected.") : err);
         return;
     }
 
@@ -294,8 +369,9 @@ void KeyboardWorker::clearScreenGif() {
     if (m_previewTimer) {
         m_previewTimer->stop();
     }
-    if (!ensureConnected(false)) {
-        emit screenOperationFinished(false, false, QStringLiteral("Keyboard not connected."));
+    QString err;
+    if (!ensureConnected(false) || !ensureTftSupported(&err)) {
+        emit screenOperationFinished(false, false, err.isEmpty() ? QStringLiteral("Keyboard not connected.") : err);
         return;
     }
 
@@ -308,8 +384,9 @@ void KeyboardWorker::uploadScreenPicture(const QByteArray &rgb565) {
     if (m_previewTimer) {
         m_previewTimer->stop();
     }
-    if (!ensureConnected(false)) {
-        emit screenOperationFinished(false, false, QStringLiteral("Keyboard not connected."));
+    QString err;
+    if (!ensureConnected(false) || !ensureTftSupported(&err)) {
+        emit screenOperationFinished(false, false, err.isEmpty() ? QStringLiteral("Keyboard not connected.") : err);
         return;
     }
 
@@ -331,8 +408,9 @@ void KeyboardWorker::uploadScreenGif(const QVector<QByteArray> &rgb565Frames, qu
     if (m_previewTimer) {
         m_previewTimer->stop();
     }
-    if (!ensureConnected(false)) {
-        emit screenOperationFinished(false, false, QStringLiteral("Keyboard not connected."));
+    QString err;
+    if (!ensureConnected(false) || !ensureTftSupported(&err)) {
+        emit screenOperationFinished(false, false, err.isEmpty() ? QStringLiteral("Keyboard not connected.") : err);
         return;
     }
 
@@ -356,17 +434,39 @@ void KeyboardWorker::uploadScreenGif(const QVector<QByteArray> &rgb565Frames, qu
 
 void KeyboardWorker::pollPresence() {
     // Lightweight sysfs-only presence check (never sends unsolicited HID traffic).
-    const auto discovered = HidDevice::discoverViaInterface();
+    const QVector<HidDeviceInfo> all = HidDevice::discoverAllSupported();
+    const bool listChanged = (all != m_lastDiscovered);
+    if (listChanged) {
+        m_lastDiscovered = all;
+        emit devicesUpdated(all, m_device.isOpen() ? m_lastKnownPath : m_preferredDevicePath);
+    }
 
     if (m_device.isOpen()) {
-        if (!discovered.has_value() || discovered->devicePath != m_lastKnownPath) {
-            dropConnection(QStringLiteral("Keyboard disconnected."));
+        bool stillPresent = false;
+        for (const auto &dev : all) {
+            if (dev.devicePath == m_lastKnownPath && dev.profileId == m_device.info().profileId) {
+                stillPresent = true;
+                break;
+            }
+        }
+        if (!stillPresent) {
+            m_preferredDevicePath.clear();
+            if (!all.isEmpty()) {
+                rescanAndLoad();
+            } else {
+                dropConnection(QStringLiteral("Keyboard disconnected."));
+            }
         }
         return;
     }
 
-    if (!m_hadDevice && discovered.has_value() && discovered->accessible) {
-        rescanAndLoad();
+    if (!m_hadDevice) {
+        for (const auto &dev : all) {
+            if (dev.accessible) {
+                rescanAndLoad();
+                return;
+            }
+        }
     }
 }
 

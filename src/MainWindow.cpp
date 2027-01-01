@@ -72,6 +72,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(&m_workerThread, &QThread::started, m_worker, &KeyboardWorker::start);
     connect(&m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
 
+    connect(m_worker, &KeyboardWorker::devicesUpdated, this, &MainWindow::onDevicesUpdated);
     connect(m_worker, &KeyboardWorker::deviceDisconnected, this, &MainWindow::onDeviceDisconnected);
     connect(m_worker, &KeyboardWorker::deviceReady, this, &MainWindow::onDeviceReady);
     connect(m_worker, &KeyboardWorker::lightingLoaded, this, &MainWindow::onLightingLoaded);
@@ -151,7 +152,7 @@ MainWindow::~MainWindow() {
 }
 
 void MainWindow::selectTab(int index) {
-    if (m_tabs && index >= 0 && index < m_tabs->count()) {
+    if (m_tabs && index >= 0 && index < m_tabs->count() && m_tabs->isTabVisible(index)) {
         m_tabs->setCurrentIndex(index);
     }
 }
@@ -167,16 +168,27 @@ void MainWindow::buildUi() {
     auto *titleBox = new QVBoxLayout();
     titleBox->setSpacing(2);
 
-    auto *titleLabel = new QLabel(QStringLiteral("YUNZII B75 Pro Max"), central);
-    QFont titleFont = titleLabel->font();
+    auto *titleRow = new QHBoxLayout();
+    titleRow->setSpacing(8);
+
+    m_titleLabel = new QLabel(QStringLiteral("Keyglow"), central);
+    QFont titleFont = m_titleLabel->font();
     titleFont.setPointSize(titleFont.pointSize() + 5);
     titleFont.setBold(true);
-    titleLabel->setFont(titleFont);
+    m_titleLabel->setFont(titleFont);
+    titleRow->addWidget(m_titleLabel);
 
-    m_deviceSubtitle = new QLabel(QStringLiteral("USB 28E9:31C8 · Searching for VIA interface…"), central);
+    m_deviceCombo = new QComboBox(central);
+    m_deviceCombo->setVisible(false);
+    m_deviceCombo->setToolTip(QStringLiteral("Select active keyboard"));
+    connect(m_deviceCombo, &QComboBox::currentIndexChanged, this, &MainWindow::onDeviceSelectorChanged);
+    titleRow->addWidget(m_deviceCombo);
+    titleRow->addStretch(1);
+
+    m_deviceSubtitle = new QLabel(QStringLiteral("Searching for supported VIA keyboards…"), central);
     m_deviceSubtitle->setForegroundRole(QPalette::PlaceholderText);
 
-    titleBox->addWidget(titleLabel);
+    titleBox->addLayout(titleRow);
     titleBox->addWidget(m_deviceSubtitle);
     headerLayout->addLayout(titleBox, 1);
 
@@ -193,11 +205,11 @@ void MainWindow::buildUi() {
     headerLayout->addWidget(m_reloadButton);
 
     m_rescanButton = new QPushButton(QStringLiteral("Rescan"), central);
-    m_rescanButton->setToolTip(QStringLiteral("Discover the VIA hidraw interface via sysfs"));
+    m_rescanButton->setToolTip(QStringLiteral("Discover supported VIA hidraw interfaces via sysfs"));
     connect(m_rescanButton, &QPushButton::clicked, this, &MainWindow::onRescanClicked);
     headerLayout->addWidget(m_rescanButton);
 
-    // Standard KDE-style hamburger menu button (application-menu icon, InstantPopup)
+    // Standard KDE-style hamburger menu button
     m_menuButton = new QToolButton(central);
     m_menuButton->setIcon(makeHamburgerIcon(palette().color(QPalette::WindowText)));
     m_menuButton->setIconSize(QSize(20, 20));
@@ -211,7 +223,7 @@ void MainWindow::buildUi() {
 
     m_actionRescan = appMenu->addAction(
         QIcon::fromTheme(QStringLiteral("view-refresh")),
-        QStringLiteral("Rescan Keyboard"),
+        QStringLiteral("Rescan Keyboards"),
         QKeySequence::Refresh,
         this,
         &MainWindow::onRescanClicked);
@@ -231,7 +243,7 @@ void MainWindow::buildUi() {
         QStringLiteral("Sync TFT Clock && Date"),
         this,
         [this] {
-            if (!m_connected || m_busy) return;
+            if (!m_connected || m_busy || !m_activeProfile || !m_activeProfile->hasTftScreen) return;
             m_busy = true;
             updateControlAvailability();
             statusBar()->showMessage(QStringLiteral("Syncing clock and date to keyboard TFT…"));
@@ -282,7 +294,7 @@ void MainWindow::buildUi() {
     m_noticeBanner->setVisible(false);
     root->addWidget(m_noticeBanner);
 
-    // Tabs: Lighting + TFT Screen
+    // Tabs: Lighting + TFT Screen (dynamically shown only on TFT-equipped keyboards)
     m_tabs = new QTabWidget(central);
     m_tabs->addTab(buildLightingTab(m_tabs), QStringLiteral("Lighting"));
     m_screenTab = new ScreenTab(m_tabs);
@@ -291,7 +303,8 @@ void MainWindow::buildUi() {
 
     setCentralWidget(central);
 
-    statusBar()->showMessage(QStringLiteral("Scanning for YUNZII B75 Pro Max…"));
+    applyProfile(&KeyboardProfiles::yunziiB75ProMax());
+    statusBar()->showMessage(QStringLiteral("Scanning for supported keyboards…"));
     updateControlAvailability();
 }
 
@@ -312,13 +325,8 @@ QWidget *MainWindow::buildLightingTab(QWidget *parent) {
     form->setHorizontalSpacing(14);
     form->setVerticalSpacing(10);
 
-    // Effect selector
+    // Effect selector (populated per active KeyboardProfile)
     m_effectCombo = new QComboBox(m_lightingGroup);
-    for (const auto &opt : ViaProtocol::b75ProMaxEffects()) {
-        m_effectCombo->addItem(
-            QStringLiteral("%1 — %2").arg(opt.id, 2, 10, QLatin1Char('0')).arg(QString::fromUtf8(opt.name)),
-            opt.id);
-    }
     connect(m_effectCombo, &QComboBox::currentIndexChanged, this, &MainWindow::onControlEdited);
     form->addRow(QStringLiteral("Effect:"), m_effectCombo);
 
@@ -489,6 +497,80 @@ QWidget *MainWindow::buildLightingTab(QWidget *parent) {
     return tab;
 }
 
+void MainWindow::populateEffects(const KeyboardProfile &profile) {
+    m_updatingUi = true;
+    m_effectCombo->clear();
+    for (const auto &opt : profile.effects) {
+        m_effectCombo->addItem(
+            QStringLiteral("%1 — %2").arg(opt.id, 2, 10, QLatin1Char('0')).arg(QString::fromUtf8(opt.name)),
+            opt.id);
+    }
+    m_updatingUi = false;
+}
+
+void MainWindow::applyProfile(const KeyboardProfile *profile) {
+    if (!profile) {
+        return;
+    }
+    const bool changed = (m_activeProfile != profile);
+    m_activeProfile = profile;
+
+    if (changed) {
+        populateEffects(*profile);
+    }
+
+    const bool hasTft = profile->hasTftScreen;
+    if (m_tabs && m_tabs->count() > 1) {
+        m_tabs->setTabVisible(1, hasTft);
+        if (!hasTft && m_tabs->currentIndex() == 1) {
+            m_tabs->setCurrentIndex(0);
+        }
+    }
+    if (m_actionSyncClock) {
+        m_actionSyncClock->setVisible(hasTft);
+    }
+}
+
+void MainWindow::onDevicesUpdated(const QVector<HidDeviceInfo> &devices, const QString &activeDevicePath) {
+    m_updatingDeviceCombo = true;
+    m_deviceCombo->clear();
+
+    int selectedIdx = 0;
+    for (int i = 0; i < devices.size(); ++i) {
+        const auto &d = devices[i];
+        const QString label = d.accessible
+                                  ? QStringLiteral("%1 (%2)").arg(d.displayName, d.devicePath)
+                                  : QStringLiteral("%1 (%2 · No Access)").arg(d.displayName, d.devicePath);
+        m_deviceCombo->addItem(label, d.devicePath);
+        if (d.devicePath == activeDevicePath) {
+            selectedIdx = i;
+        }
+    }
+
+    const bool showSwitcher = (devices.size() > 1);
+    m_deviceCombo->setVisible(showSwitcher);
+    m_titleLabel->setVisible(!showSwitcher);
+    if (showSwitcher && selectedIdx < m_deviceCombo->count()) {
+        m_deviceCombo->setCurrentIndex(selectedIdx);
+    }
+    m_updatingDeviceCombo = false;
+}
+
+void MainWindow::onDeviceSelectorChanged(int index) {
+    if (m_updatingDeviceCombo || index < 0) {
+        return;
+    }
+    const QString path = m_deviceCombo->itemData(index).toString();
+    if (path.isEmpty()) {
+        return;
+    }
+    m_busy = true;
+    updateControlAvailability();
+    m_connectionBadge->setText(QStringLiteral("Connecting…"));
+    statusBar()->showMessage(QStringLiteral("Switching to %1…").arg(m_deviceCombo->currentText()));
+    QMetaObject::invokeMethod(m_worker, "selectDevice", Qt::QueuedConnection, Q_ARG(QString, path));
+}
+
 void MainWindow::onDeviceDisconnected(const QString &reason, bool permissionIssue, const QString &devicePath) {
     m_connected = false;
     m_busy = false;
@@ -498,14 +580,15 @@ void MainWindow::onDeviceDisconnected(const QString &reason, bool permissionIssu
 
     m_connectionBadge->setText(permissionIssue ? QStringLiteral("No Access") : QStringLiteral("Disconnected"));
     if (permissionIssue && !devicePath.isEmpty()) {
-        m_deviceSubtitle->setText(QStringLiteral("USB 28E9:31C8 · %1 (permission denied)").arg(devicePath));
+        m_deviceSubtitle->setText(QStringLiteral("%1 (permission denied)").arg(devicePath));
     } else {
-        m_deviceSubtitle->setText(QStringLiteral("USB 28E9:31C8 · Wired USB mode required"));
+        m_titleLabel->setText(QStringLiteral("Keyglow"));
+        m_deviceSubtitle->setText(QStringLiteral("YUNZII B75 Pro Max / Keychron R3 · Wired USB mode"));
     }
 
     showNotice(reason, true);
     statusBar()->showMessage(permissionIssue ? QStringLiteral("Permission denied on VIA hidraw interface.")
-                                             : QStringLiteral("Keyboard not connected."));
+                                             : QStringLiteral("No supported keyboard connected."));
     updateControlAvailability();
     updateDirtyBanner();
 }
@@ -514,12 +597,19 @@ void MainWindow::onDeviceReady(
     const HidDeviceInfo &info,
     quint16 protocolVersion,
     const RgbMatrixState &state) {
+    const KeyboardProfile *profile = KeyboardProfiles::findById(info.profileId);
+    if (!profile) {
+        profile = &KeyboardProfiles::yunziiB75ProMax();
+    }
+    applyProfile(profile);
+
     m_connected = true;
     m_busy = false;
     m_previewOutOfSync = false;
     m_savedState = state;
     m_lastSentState = state;
 
+    m_titleLabel->setText(profile->displayName);
     const QString iface = info.interfaceNumber.isEmpty() ? QStringLiteral("?") : info.interfaceNumber;
     m_deviceSubtitle->setText(
         QStringLiteral("USB %1:%2 · %3 (if%4) · VIA v%5")
@@ -534,8 +624,8 @@ void MainWindow::onDeviceReady(
     updateControlAvailability();
     updateDirtyBanner();
     statusBar()->showMessage(
-        QStringLiteral("Loaded lighting from %1 (Effect: %2).")
-            .arg(info.devicePath, ViaProtocol::effectName(state.effect)),
+        QStringLiteral("Loaded %1 lighting from %2 (Effect: %3).")
+            .arg(profile->displayName, info.devicePath, profile->effectName(state.effect)),
         4000);
 }
 
@@ -667,22 +757,30 @@ void MainWindow::updateReadouts() {
 
 void MainWindow::updateControlAvailability() {
     const bool active = m_connected && !m_busy;
+    const bool hasTft = m_activeProfile && m_activeProfile->hasTftScreen;
+
     m_lightingGroup->setEnabled(active);
     m_reloadButton->setEnabled(active);
     m_rescanButton->setEnabled(!m_busy);
+    m_deviceCombo->setEnabled(!m_busy);
     if (m_actionRescan) m_actionRescan->setEnabled(!m_busy);
     if (m_actionReload) m_actionReload->setEnabled(active);
-    if (m_actionSyncClock) m_actionSyncClock->setEnabled(active);
+    if (m_actionSyncClock) {
+        m_actionSyncClock->setVisible(hasTft);
+        m_actionSyncClock->setEnabled(active && hasTft);
+    }
 
     if (m_screenTab) {
-        m_screenTab->setDeviceAvailable(m_connected, m_busy);
+        m_screenTab->setDeviceAvailable(m_connected && hasTft, m_busy);
     }
 
     const uint8_t effectId = static_cast<uint8_t>(m_effectCombo->currentData().toUInt());
-    const bool effectActive = (effectId != 0);
-    m_speedSlider->setEnabled(active && effectActive);
-    m_speedValue->setEnabled(active && effectActive);
-    m_colorContainer->setEnabled(active && effectActive);
+    const bool speedOk = m_activeProfile ? m_activeProfile->isSpeedEnabled(effectId) : (effectId != 0);
+    const bool colorOk = m_activeProfile ? m_activeProfile->isColorEnabled(effectId) : (effectId != 0);
+
+    m_speedSlider->setEnabled(active && speedOk);
+    m_speedValue->setEnabled(active && speedOk);
+    m_colorContainer->setEnabled(active && colorOk);
 
     const bool hasChanges = m_connected && m_savedState.has_value() && (readStateFromControls() != *m_savedState);
     const bool needsManualPreview = active && !m_livePreviewCheck->isChecked()
@@ -799,7 +897,7 @@ void MainWindow::onRescanClicked() {
     m_busy = true;
     updateControlAvailability();
     m_connectionBadge->setText(QStringLiteral("Scanning…"));
-    statusBar()->showMessage(QStringLiteral("Rescanning for YUNZII B75 Pro Max…"));
+    statusBar()->showMessage(QStringLiteral("Rescanning for supported keyboards…"));
     QMetaObject::invokeMethod(m_worker, "rescanAndLoad", Qt::QueuedConnection);
 }
 

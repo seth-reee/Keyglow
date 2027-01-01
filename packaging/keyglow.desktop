@@ -2,10 +2,10 @@
 Type=Application
 Name=Keyglow
 GenericName=Keyboard Configurator
-Comment=Configure RGB Matrix lighting and TFT screen on the YUNZII B75 Pro Max
+Comment=Configure RGB Matrix lighting and TFT screens on supported QMK/VIA keyboards
 Exec=keyglow
 Icon=keyglow
 Terminal=false
 Categories=Utility;HardwareSettings;Qt;
-Keywords=keyboard;via;qmk;rgb;yunzii;tft;
+Keywords=keyboard;via;qmk;rgb;yunzii;keychron;tft;
 StartupWMClass=keyglow
